@@ -471,7 +471,7 @@ export function parseScoreTag(text, score = 0) {
   const raw=m[1].replace(',','.'),n=Number(raw);
   const signed=raw[0]==='+'||raw[0]==='-';
   const delta=n===0?0:signed?n:n-score;
-  return {delta,signed,reason:(m[2]||'').replace(/\s+/g,' ').trim().slice(0,60)};
+  return {delta,signed,reason:(m[2]||'').replace(/\s+/g,' ').trim().slice(0,120)};
 }
 // A saved score-producing mode belongs to the selected reply, not the current UI setting.
 export function autoScoreSource(record, tagsPreferred=true) {
@@ -495,7 +495,7 @@ export function tagRules(score, maxScore, pace = 'slow') {
   return `[SCORING — hidden bookkeeping, not part of the story. Score now ${score} / ${maxScore}.
 After the finished in-character reply, outside any reasoning/thinking block, append exactly one tag on the last line: <!-- [LOVE_SCORE:+X:reason] -->
 X = signed CHANGE for THIS reply only (examples: +${typ}, -1, 0), never the new total. Use 0 for genuinely unchanged moments; omit ":reason" when 0. Place the hidden comment after any required infoblock or story metadata, not inside it.
-reason = 2-6 words in the story language naming what the player did.
+For EVERY non-zero change, reason is REQUIRED: one concise concrete explanation (up to 120 characters) in the story language naming the player's action and why it mattered to this character. Never omit it or use a generic phrase like 'relationship improved'.
 Decide it logically from what happened in the story, not from message count or time:
 - Award only what the PLAYER earned this turn by a concrete action or choice that matters to THIS character (card, boundaries, history): fitting care, a kept promise, respecting a boundary, honest vulnerability, a real sacrifice. Typical +${typ}; a clearly meaningful moment up to +${cap}; a personally meaningful gift or mutual activity can count when it demonstrates understanding, effort or an earned connection; one rare turning point up to +${big}, not more often than every ${BIG_COOLDOWN} replies.
 - 0 for small talk, routine scenes, an attempt the character did not return, anything the assistant invented, an event already rewarded, generic flattery, gifts without personal meaning, shock or repeated pressure.
@@ -688,13 +688,13 @@ export function runDiagnosticChecks(){
 export function npcScoreUpdates(text,npcs,pace){
  const clean=String(text||'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
  const list=(Array.isArray(npcs)?npcs:[]).filter(n=>n&&n.id!=null),updates=new Map();
- for(const m of clean.matchAll(/<!--\s*\[NPC_SCORE:([^\]:]+):\s*([+-]\d+(?:[.,]\d+)?|0)\s*\]\s*-->/gi)){
+ for(const m of clean.matchAll(/<!--\s*\[NPC_SCORE:([^\]:]+):\s*([+-]\d+(?:[.,]\d+)?|0)\s*(?::([^\]]*))?\]\s*-->/gi)){
   const key=m[1].trim(),byId=list.filter(n=>String(n.id)===key);
   const matches=byId.length?byId:list.filter(n=>[n.name,n.nameEn].some(v=>typeof v==='string'&&v.trim().toLowerCase()===key.toLowerCase()));
   if(matches.length!==1)continue;
   const n=matches[0],v=m[2].replace(',','.');
-  const result=tagStep({text:'<!-- [LOVE_SCORE:'+v+'] -->',score:n.score,pace,maxScore:n.maxScore,bigCD:n._autoBigCD});
-  updates.set(n.id,{id:n.id,score:Math.round(Math.max(-100,Math.min(n.maxScore,n.score+result.delta))*10)/10,bigCD:result.bigCD});
+  const result=tagStep({text:'<!-- [LOVE_SCORE:'+v+(m[3]?':'+m[3]:'')+'] -->',score:n.score,pace,maxScore:n.maxScore,bigCD:n._autoBigCD});
+  updates.set(n.id,{id:n.id,score:Math.round(Math.max(-100,Math.min(n.maxScore,n.score+result.delta))*10)/10,bigCD:result.bigCD,reason:result.reason});
  }
  return [...updates.values()];
 }
