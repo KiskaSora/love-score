@@ -1,6 +1,6 @@
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, reanchorSnapshots, getChatId } from './config.js';
-import { appearanceColors, _h2r }        from './heart.js';
+import { appearanceColors, _h2r, refreshWidget }        from './heart.js';
 import { updatePromptInjection } from './prompt.js';
 
 // ─── Персонаж ─────────────────────────────────────────────────────────────────
@@ -318,7 +318,7 @@ export function groupNpcs() {
 // новой базой снимков: откат свайпа больше не отменяет правки из панели.
 export function saveGroupNpcs() {
   reanchorSnapshots(chatLoveData(), { npcsFromCurrent: true });
-  saveSettingsDebounced(); updatePromptInjection();
+  saveSettingsDebounced(); updatePromptInjection(); refreshWidget();
 }
 
 // Card images stay in SillyTavern; avatarCard is cosmetic, not group identity.
