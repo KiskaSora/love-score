@@ -54,6 +54,20 @@ export function normalizeRelationship(value){
  }
  return {type,customType,states};
 }
+
+export function inferRelationship(value,sources=[]){
+ if(!value||typeof value!=='object'||!Object.hasOwn(TYPE_LABELS,value.type)||value.type==='custom')return undefined;
+ const evidence=typeof value.evidence==='string'?value.evidence.replace(/\s+/g,' ').trim().slice(0,160):'';
+ if(evidence.length<12||!sources.some(t=>String(t||'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').replace(/\s+/g,' ').includes(evidence)))return undefined;
+ const states=Array.isArray(value.states)?[...new Set(value.states.map(s=>typeof s==='string'?s:s?.id).filter(s=>Object.hasOwn(RELATION_STATES,s)))].slice(0,2).map(id=>({id})):[];
+ return {type:value.type,states,evidence};
+}
+export function effectiveRelationship(d,record){
+ if(d.relationshipContext?.locked||!record?.inferredRelationship)return relationshipSpec(d);
+ return normalizeRelationship(record.inferredRelationship);
+}
+export const RELATION_INFERENCE_GUIDE='\nOptional "relationship": {"type":"one ID from '+Object.keys(TYPE_LABELS).filter(k=>k!=='custom').join('|')+'","states":["up to 2 IDs from '+Object.keys(RELATION_STATES).join('|')+'"],"evidence":"exact 12–160 character quote from supplied story supporting the current bond"}. Classify the actual established relationship, not desired future romance or a score. A unilateral feeling does not establish mutual romance; preserve family/friendship and existing partners. Omit if uncertain or if no new evidence warrants a change. Never invent a quote.';
+
 export function relationshipSpec(d){return normalizeRelationship({type:d.relationType,customType:d.relationshipContext?.customType,states:d.relationshipContext?.states});}
 export function validateRelationship(value){
  const spec=normalizeRelationship(value);
@@ -71,13 +85,13 @@ export function negativeBand(score,cold=false){
  return score<=-75?'Глубокий конфликт':score<=-40?'Сильный конфликт':'Напряжение';
 }
 export function initialColdStart(d){return !!d._coldStarted&&!d._autoBaseline&&!(d.scoreLog||[]).some(e=>!String(e.reason||'').includes('холодный старт'));}
-export function relationshipGuidance(d){
- const spec=relationshipSpec(d),guide=BASE_GUIDES[spec.type]||EXTRA_RELATION_TYPES[spec.type]?.genGuide||'';
+export function relationshipGuidance(d,record){
+ const spec=effectiveRelationship(d,record),guide=BASE_GUIDES[spec.type]||EXTRA_RELATION_TYPES[spec.type]?.genGuide||'';
  const states=spec.states.map(s=>s.id==='custom'?s.name+': '+s.description:RELATION_STATES[s.id].label+': '+RELATION_STATES[s.id].guide).join('; ');
  return `Bond: ${relationshipLabel(spec)}. ${spec.type==='custom'?spec.customType.description:guide}\nStates: ${states||'not specified; infer from history'}.\nScore increases ALWAYS mean improved regard/reduced antagonism, never deeper hatred or fixation. Negative depth: ${negativeBand(d.score,initialColdStart(d))||'not set'}; a number does not choose fear, hatred or actions. Card/history and current closeness remain authoritative.`;
 }
-export function relationshipCue(d){
- const spec=relationshipSpec(d),guide=spec.type==='custom'?spec.customType.description:BASE_GUIDES[spec.type]||EXTRA_RELATION_TYPES[spec.type]?.genGuide||'';
+export function relationshipCue(d,record){
+ const spec=effectiveRelationship(d,record),guide=spec.type==='custom'?spec.customType.description:BASE_GUIDES[spec.type]||EXTRA_RELATION_TYPES[spec.type]?.genGuide||'';
  const states=spec.states.map(s=>stateLabel(s)+': '+(s.id==='custom'?s.description:RELATION_STATES[s.id].guide).slice(0,100)).join('; ');
  return `Bond: ${relationshipLabel(spec)}; ${guide.slice(0,200)}\nStates: ${states||'infer from history'}. ${negativeBand(d.score,initialColdStart(d))?'Conflict depth: '+negativeBand(d.score,initialColdStart(d))+'.':''}`;
 }

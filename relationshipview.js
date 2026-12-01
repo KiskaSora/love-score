@@ -2,9 +2,11 @@
 import { saveSettingsDebounced } from '../../../../script.js';
 import { chatLoveData, getChatId, escHtml, reanchorSnapshots, toast } from './config.js';
 import { invalidateAutoReview } from './slowburn-observer.js';
-import { TYPE_LABELS, RELATION_STATES, relationshipSpec, relationshipLabel, stateLabel, negativeBand, initialColdStart, validateRelationship } from './relationship-model.js';
+import { TYPE_LABELS, RELATION_STATES, relationshipSpec, relationshipLabel, stateLabel, negativeBand, initialColdStart, validateRelationship, effectiveRelationship } from './relationship-model.js';
 
+import { relationshipState } from './slowburn-core.js';
 let draft=null,chatId=null;
+const record=d=>relationshipState(d,SillyTavern.getContext().chat||[]).record;
 const resetChat=()=>{if(chatId!==getChatId()){chatId=getChatId();draft=null;}};
 const redraw=()=>document.dispatchEvent(new CustomEvent('ls-relationship-view'));
 const selected=(a,b)=>a===b?' selected':'';
@@ -12,9 +14,9 @@ const input=(id,label,value,limit)=>`<label for="${id}">${label}</label><input i
 const area=(id,label,value,limit)=>`<label for="${id}">${label}</label><textarea id="${id}" class="text_pole" rows="2" maxlength="${limit}" style="width:100%">${escHtml(value||'')}</textarea>`;
 
 export function relationshipSettingsHTML(){
- resetChat();const d=chatLoveData(),spec=relationshipSpec(d),band=negativeBand(d.score,initialColdStart(d));
+ resetChat();const d=chatLoveData(),spec=effectiveRelationship(d,record(d)),band=negativeBand(d.score,initialColdStart(d));
  let h=`<div class="ls-pbox ls-relationship-card"><h4><i class="fa-solid fa-link"></i> Связь</h4><div class="ls-chips"><span class="ls-chip">${escHtml(relationshipLabel(spec))}</span>${spec.states.map(s=>`<span class="ls-chip">${escHtml(stateLabel(s))}</span>`).join('')}${band?`<span class="ls-chip">${escHtml(band)}</span>`:''}</div>`;
- if(!draft)return h+`<div class="ls-actions"><button type="button" class="menu_button" data-ls-act="relation-edit"><i class="fa-solid fa-pen"></i> Изменить связь</button></div></div>`;
+ if(!draft)return h+`<div class="ls-hint">${d.relationshipContext?.locked?'Связь задана вручную':record(d)?.inferredRelationship?'Определено по истории (AI)':'AI определит связь при анализе истории'}</div><div class="ls-actions"><button type="button" class="menu_button" data-ls-act="relation-edit"><i class="fa-solid fa-pen"></i> Изменить связь</button>${d.relationshipContext?.locked?'<button type="button" class="menu_button" data-ls-act="relation-auto">Авто</button>':''}</div></div>`;
  h+=`<div class="ls-setup-row"><label for="ls-relation-type">Основная связь</label><select id="ls-relation-type" class="ls-num-input">${Object.entries(TYPE_LABELS).map(([k,v])=>`<option value="${k}"${selected(draft.type,k)}>${escHtml(v)}</option>`).join('')}</select></div>`;
  if(draft.type==='custom')h+=input('ls-relation-name','Название своей связи',draft.customType.name,60)+area('ls-relation-description','Как эта связь устроена',draft.customType.description,200);
  for(let i=0;i<2;i++){
@@ -45,7 +47,8 @@ export function changeRelationshipSelection(target){
 export function handleRelationshipAction(act){
  if(!act.startsWith('relation-'))return false;resetChat();
  try{
-  if(act==='relation-edit')draft=structuredClone(relationshipSpec(chatLoveData()));
+  if(act==='relation-edit'){const d=chatLoveData();draft=structuredClone(effectiveRelationship(d,record(d)));}
+  else if(act==='relation-auto'){const d=chatLoveData();invalidateAutoReview();if(d.relationshipContext)d.relationshipContext.locked=false;draft=null;saveSettingsDebounced();document.dispatchEvent(new CustomEvent('ls-relationship-applied'));}
   else if(act==='relation-cancel')draft=null;
   else if(act==='relation-save'){
    if(!draft)throw Error('Сначала открой настройку связи');

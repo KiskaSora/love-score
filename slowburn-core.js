@@ -43,19 +43,25 @@ export function isTruncatedReply(raw) {
 
 // Достаёт JSON-объект из ответа модели: убирает «размышления», ```-обрамление, лишний текст вокруг и фигурные пробелы U+2007.
 export function extractJson(raw) {
-  let t = String(raw ?? '').replace(/\u2007/g, ' ').replace(/[\u200b\u2060\ufeff]/g, '');
-  t = t.replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').trim();
-  t = t.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try { return JSON.parse(t); } catch {}
-  const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a >= 0 && b > a) {
-    try { return JSON.parse(t.slice(a, b + 1)); }
-    catch (e) { if (isTruncatedReply(raw)) throw new Error(TRUNCATED_MSG); throw e; }
+ let t=String(raw??'').replace(/\u2007/g,' ').replace(/[\u200b\u2060\ufeff]/g,'');
+ t=t.replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').trim();
+ try{return JSON.parse(t);}catch{}
+ const objects=[];let start=-1,depth=0,str=false,esc=false;
+ for(let i=0;i<t.length;i++){
+  const c=t[i];
+  if(start<0){if(c==='{'){start=i;depth=1;str=false;esc=false;}continue;}
+  if(str){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')str=false;continue;}
+  if(c==='"')str=true;
+  else if(c==='{'||c==='[')depth++;
+  else if(c==='}'||c===']'){
+   if(--depth===0){try{const v=JSON.parse(t.slice(start,i+1));if(v&&typeof v==='object'&&!Array.isArray(v))objects.push(v);}catch{}start=-1;}
   }
-  if (isTruncatedReply(raw)) throw new Error(TRUNCATED_MSG);
-  throw new Error('В ответе ИИ нет JSON (ответ оборван, отказ модели или слишком долгие «размышления»)');
+ }
+ if(objects.length)return objects.at(-1);
+ if(start>=0||isTruncatedReply(raw))throw Error(TRUNCATED_MSG);
+ throw Error('ИИ не вернул полный JSON. Проверь AI-профиль или попробуй разобрать историю ещё раз.');
 }
-
+ 
 // Optional emotional dimensions never feed the score formula.
 export const EMOTION_METERS = Object.freeze(['liking','attraction','attachment','hurt']);
 export const METER_KEYS = Object.freeze(['feelings','trust','readiness',...EMOTION_METERS]);
@@ -378,7 +384,7 @@ export const reviewInterval = value => Math.max(5, Math.min(100, Math.round(Numb
 // «время до максимума» не зависит от того, как часто идут пересмотры.
 export const METER_WEIGHTS = { feelings: 0.4, trust: 0.4, readiness: 0.2 };
 export const meterStep = (pace = 'slow', interval = 15) =>
-  Math.round(Math.min(2, Math.max(0.2, (pace === 'very_slow' ? 0.3 : pace === 'balanced' ? 1 : 0.6) * reviewInterval(interval) / 15)) * 100) / 100;
+  Math.round(Math.min(pace==='fast'?5:2, Math.max(0.2, (pace === 'very_slow' ? 0.3 : pace === 'fast' ? 4 : pace === 'balanced' ? 1 : 0.6) * reviewInterval(interval) / 15)) * 100) / 100;
 export const stepScoreCap = (pace = 'slow', interval = 15, maxScore = 100, breakthrough = false) =>
   Math.round(meterStep(pace, interval) * (breakthrough ? 2 : 1) / 10 * Math.max(1, Number(maxScore) || 100) * 10) / 10;
 export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', interval = 15, maxScore = 100, breakthrough = false } = {}) {
@@ -411,7 +417,7 @@ export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', inte
 export const BIG_COOLDOWN = 15;
 export function tagCaps(pace = 'slow', maxScore = 100) {
   const max = Math.max(1, Number(maxScore) || 100), r = v => Math.round(v * 10) / 10;
-  const cap = Math.max(0.1, r(max * (pace === 'very_slow' ? 0.0025 : pace === 'balanced' ? 0.01 : 0.005)));
+  const cap = Math.max(0.1, r(max * (pace === 'very_slow' ? 0.0025 : pace === 'fast' ? 0.05 : pace === 'balanced' ? 0.01 : 0.005)));
   return { cap, big: r(cap * 3) };
 }
 // Достаёт тег [LOVE_SCORE:X:причина] из текста ответа. Со знаком (+/-) — это изменение,
@@ -449,7 +455,7 @@ export function tagStep({ text, score = 0, pace = 'slow', maxScore = 100, bigCD 
   return { delta, reason: tag.reason, hasTag: true, bigCD: delta > cap ? BIG_COOLDOWN : nextCD, cap, big, clamped: delta !== r(tag.delta) };
 }
 export function tagRules(score, maxScore, pace = 'slow') {
-  const { cap, big } = tagCaps(pace, maxScore), typ = Math.max(0.1, Math.round(cap * 0.3 * 10) / 10);
+  const { cap, big } = tagCaps(pace, maxScore), typ = Math.max(0.1, Math.round(cap * (pace==='fast'?0.5:0.3) * 10) / 10);
   return `[SCORING — hidden bookkeeping, not part of the story. Score now ${score} / ${maxScore}.
 After the finished in-character reply, outside any reasoning/thinking block, append exactly one tag on the last line: <!-- [LOVE_SCORE:+X:reason] -->
 X = signed CHANGE for THIS reply only (examples: +${typ}, -1, 0), never the new total. 0 is the normal answer; omit ":reason" when 0.
@@ -572,7 +578,7 @@ export function autoPrompt(score,maxScore,memory,pace,profile='',state={},rules=
  // Prefer defenses over biography when condensing the cached guide. The full card
  // remains in the main prompt; the tracker need not resend it on every turn.
  const lines=String(profile).split(/\r?\n/), guide=['Boundaries','Obstacles','Initiatives'].map(k=>lines.find(l=>l.toLowerCase().startsWith(k.toLowerCase()+':'))||'').filter(Boolean).map(l=>short(l,110)).join(' ');
- return `[Silent relationship guidance; ${pace==='very_slow'?'very slow':pace==='balanced'?'gradual, moderate':'slow'}]
+ return `[Silent relationship guidance; ${pace==='very_slow'?'very slow':pace==='balanced'?'gradual, moderate':pace==='fast'?'natural, accelerated; do not delay mutual development for an arbitrary number of replies':'slow'}]
 Card and lived history govern personality; preserve established bonds. Trust, feelings and physical readiness differ. Counters never unlock consent.
 ${state.relationshipCue||''}
 Score up always means improved regard, never deeper hate or fixation. A bond label never invents reciprocity.
@@ -582,7 +588,7 @@ Allowed now (authoritative over a conflicting summary): ${short(state.allowed,18
 Barrier: ${short(state.barrier,180)||'Do not skip the card’s defenses or treat attraction as trust.'}
 ${emotionCue(state)}
 ${heartMemoryCue(state)}
-Develop the scene within these limits; an offered hand does not unlock a kiss.${rules?']\n'+rules:' No bookkeeping or score tags.]'}`;
+Develop the scene naturally. Do not invent a waiting period or require a score threshold for mutual affection; respect the character, established bond and present willingness.${rules?']\n'+rules:' No bookkeeping or score tags.]'}`;
 }
 
 // Убирает из текста всё, что похоже на секреты и адреса: ключи, токены, Bearer, URL, почту, IP.

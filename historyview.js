@@ -5,7 +5,7 @@ import { chatLoveData, getChatId, escHtml, toast } from './config.js';
 import { relationshipState, characterReply, METER_KEYS, EMOTION_METERS, diaryFields, heartMemories, managedHeartState, heartMemoryEnabled, heartMemoryScope } from './slowburn-core.js';
 import { createHistoryDraft, previewHistoryImport, applyHistoryImport, getAutoReviewStatus } from './slowburn-observer.js';
 
-let draft=null,busy=false,opened=false,viewChat=null,actionEpoch=0;
+let draft=null,busy=false,opened=false,viewChat=null,actionEpoch=0,errorText='';
 const chat=()=>SillyTavern.getContext().chat||[];
 const current=()=>draft?.chatId===getChatId()?draft:null;
 const icon=n=>`<i class="fa-solid ${n}"></i>`;
@@ -13,7 +13,7 @@ const rerender=()=>document.dispatchEvent(new CustomEvent('ls-history-view'));
 const field=(k,label,cap,rows=2)=>`<label for="ls-history-${k}">${label}</label><textarea id="ls-history-${k}" class="text_pole" rows="${rows}" maxlength="${cap}" data-ls-history-field="${k}" style="width:100%">${escHtml(current()?.state?.[k]||'')}</textarea>`;
 
 export function historyImportHTML(){
- if(viewChat!==getChatId()){viewChat=getChatId();opened=false;draft=null;actionEpoch++;}
+ if(viewChat!==getChatId()){viewChat=getChatId();opened=false;draft=null;errorText='';actionEpoch++;}
  const d=chatLoveData(),state=relationshipState(d,chat()),v=current();
  if(!chat().some(characterReply))return '';
  const completed=state.source!=='none';
@@ -21,11 +21,13 @@ export function historyImportHTML(){
  if(!opened&&!v&&d._historyDismissed&&!state.invalidBaseline)return `<button type="button" class="menu_button" data-ls-act="history-open">${icon('fa-book-open')} Подхватить текущую историю</button>`;
  let h=`<div class="ls-pbox"><h4>${icon('fa-book-open')} Подхватить текущую историю</h4><div class="ls-hint">${state.invalidBaseline?'История после подхвата изменена: прежнее исходное состояние не используется. ':''}Ответов персонажа: ${chat().filter(characterReply).length} · Очки сохранятся.</div>`;
  if(!v){
+  if(errorText)h+=`<div class="ls-retry" role="alert">${icon('fa-triangle-exclamation')} ${escHtml(errorText)}<div class="ls-hint">Можно повторить или заполнить вручную. Очки не изменены.</div></div>`;
   h+=`<div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-ai"${busy?' disabled':''}>${icon(busy?'fa-circle-notch fa-spin':'fa-wand-magic-sparkles')} ${busy?'Разбираю историю…':'Разобрать историю'}${busy?'':' <span class="ls-history-cost">· 1 AI-запрос</span>'}</button><button type="button" class="menu_button" data-ls-act="history-manual"${busy?' disabled':''}>${icon('fa-pen')} Вручную</button><button type="button" class="menu_button" data-ls-act="history-dismiss">Позже</button></div><details class="ls-fold"><summary>Как это работает</summary><div class="ls-hint">AI покажет черновик. Длинная история передаётся выборочно; результат можно исправить. Ручной ввод не вызывает AI.</div></details>`;
  }else{
   const c=v.coverage;
   h+=`<div class="ls-hint">Черновик · очки не изменятся.${c?` Передано сообщений: ${c.included} из ${c.total}; сокращено: ${c.truncated}.${c.sampled?' Часть истории пропущена.':''}`:' Ручной ввод, без AI-запроса.'} Проверь уже установленную близость.</div>`;
   if(v.warnings?.length)h+=`<div class="ls-hint" role="status" style="opacity:1">${icon('fa-triangle-exclamation')} Часть ответа AI восстановлена. Проверь отмеченные поля — новый запрос не нужен.<ul>${v.warnings.map(w=>`<li>${escHtml(w)}</li>`).join('')}</ul></div>`;
+  if(v.state.inferredRelationship)h+=`<div class="ls-hint">${icon('fa-link')} Связь определена AI; после применения появится в разделе «Связь» (если не закреплена вручную).</div>`;
   h+=field('summary','Сейчас между вами',240)+field('allowed','Какая близость уже допустима',180)+field('barrier','Что его сдерживает / оставшаяся граница',180)+field('next','Ближайшая небольшая инициатива',160);
   h+=`<details class="ls-adv"><summary>Память и независимые шкалы</summary>${field('memory','Полная память',1200,4)}<div class="ls-hint">Шкалы от 0 до 10. Можно оставить пустыми; они не открывают близость.</div>`;
   for(const [k,label]of Object.entries({feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости',liking:'Симпатия',attraction:'Романтическое притяжение',attachment:'Привязанность',hurt:'Нерешённая обида'}))h+=`<div class="ls-setup-row"><label for="ls-history-${k}">${label}</label><input class="ls-num-input" type="number" min="0" max="10" step="0.1" id="ls-history-${k}" data-ls-history-meter="${k}" value="${escHtml(String(v.state.meters?.[k]??''))}"></div>`;
@@ -92,14 +94,14 @@ export async function handleHistoryAction(act){
   else if(act==='history-dismiss'){actionEpoch++;opened=false;draft=null;chatLoveData()._historyDismissed=true;saveSettingsDebounced();}
   else if(act==='history-cancel'){actionEpoch++;draft=null;opened=false;}
   else if(act==='history-ai'){
-   if(busy)return true;const ticket=++actionEpoch,id=getChatId();busy=true;rerender();
-   try{const preview=await previewHistoryImport();if(ticket===actionEpoch&&id===getChatId()){draft=preview;opened=true;}}finally{busy=false;saveSettingsDebounced();}
+   if(busy)return true;const ticket=++actionEpoch,id=getChatId();busy=true;errorText='';rerender();
+   try{const preview=await previewHistoryImport();if(ticket===actionEpoch&&id===getChatId()){draft=preview;opened=true;}}catch(e){if(ticket===actionEpoch&&id===getChatId()){errorText=String(e?.message||e);opened=true;}}finally{busy=false;saveSettingsDebounced();}
   }else if(act==='history-manual'){
-   const r=relationshipState(chatLoveData(),chat()).record;
+   const r=relationshipState(chatLoveData(),chat()).record;errorText='';
    draft={...createHistoryDraft({summary:r?.summary||'',memory:r?.memory||'',allowed:r?.allowed||'',barrier:r?.barrier||'',next:r?.next||'',tension:r?.tension||'',...diaryFields(r),heartMemories:heartMemories(r),meters:{...r?.meters}}),source:'manual'};opened=true;
   }else if(act==='history-apply'){
    if(!current())throw Error('Черновик относится к другому чату');
-   applyHistoryImport(current());draft=null;opened=false;chatLoveData()._historyDismissed=false;
+   applyHistoryImport(current());draft=null;opened=false;errorText='';chatLoveData()._historyDismissed=false;
    saveSettingsDebounced();document.dispatchEvent(new CustomEvent('ls-history-applied'));
    toast('success','История подхвачена. Очки сохранены; следующий пересмотр — после новых ответов.');
   }

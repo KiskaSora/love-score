@@ -2,7 +2,7 @@ import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster } from './config.js';
 import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
 import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary, compactGroupDiary, groupAutoSchedule, groupAutoCandidates, mergeHeartMemories, heartMemoryDigest, heartMemories, heartMemoryEnabled, managedHeartState, heartMemoryScope } from './slowburn-core.js';
-import { relationshipCue, relationshipGuidance } from './relationship-model.js';
+import { relationshipCue, relationshipGuidance, inferRelationship, RELATION_INFERENCE_GUIDE } from './relationship-model.js';
 let epoch=0;
 const pending=new WeakSet();
 const profiling=new WeakSet();
@@ -97,7 +97,7 @@ export function buildAutoPrompt(d,initiative=''){
  // A swipe must exclude the rejected alternative; the generation hook sets this flag.
  const chat=SillyTavern.getContext().chat||[],before=promptBefore??chat.length;
  const last=relationshipState(d,chat,before).record;
- return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d),initiative].filter(Boolean).join('\n')},autoTagScoring()?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
+ return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d,last),initiative].filter(Boolean).join('\n')},autoTagScoring()?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
 }
 let promptBefore=null;
 export function prepareAutoPromptContext(type,_opts,dryRun){
@@ -126,7 +126,7 @@ Do not erase established partners or ordinary warmth. A handhold never unlocks a
 The tracker's points are COMPUTED from how far you move meters feelings/trust/readiness (0-10, one decimal)
 relative to previous.meters. Progress is expressed through meters, NOT delta: keep delta 0 unless there is a
 concrete setback (then negative). Change a meter only for a concrete event in this interval; no meter may move by
-more than maxMeterChange (twice that for a verified breakthrough). Most reviews move 0-2 meters by 0.1-0.4; never raise
+more than maxMeterChange (twice that for a verified breakthrough). For slow paces most reviews move 0-2 meters by 0.1-0.4. For fast pace, meaningful established changes may move meters more substantially within maxMeterChange; never raise
 all meters by reflex; lower a meter after a real setback. Unchanged meters are a normal, valid answer.
 Do not reward unearned intimacy invented in this reply. If boundaries were skipped, record the contact
 without denying it retroactively, but retain unresolved trust and boundaries for FUTURE choices.
@@ -144,7 +144,7 @@ function buildPayload(chat,idx,d,baseScore,reply){
  const each=Math.max(100,Math.min(1400,Math.floor(18000/Math.max(1,source.length))));
  return {profile:d._autoProfile?.text||buildCharacterCardText(getCurrentCharacterCard()).slice(0,1800),
   memory:last?.memory||d._autoStartNote||'',score:baseScore,maxScore:d.maxScore,pace:cfg().autoSlowBurnPace||'slow',
-  relationship:relationshipGuidance(d),previous:{allowed:last?.allowed||'',barrier:last?.barrier||'',meters:last?.meters||{},tension:last?.tension,heartMemories:heartMemoryEnabled(d)?heartMemoryDigest(managedHeartState(d,chat.slice(0,idx),last),12):undefined},
+  relationship:relationshipGuidance(d,last),previous:{allowed:last?.allowed||'',barrier:last?.barrier||'',meters:last?.meters||{},tension:last?.tension,relationship:last?.inferredRelationship,heartMemories:heartMemoryEnabled(d)?heartMemoryDigest(managedHeartState(d,chat.slice(0,idx),last),12):undefined},
   heartMemoryEnabled:heartMemoryEnabled(d),intervalTurns:schedule.count+1,maxMeterChange:meterStep(cfg().autoSlowBurnPace,cfg().autoReviewInterval),
   history:source.map(({m,index})=>({index,role:m.is_user?'user':'character',text:stripScoreTags(m.mes).slice(-each)})),
   replyIndex:idx+1,reply:stripScoreTags(reply).slice(-5000)};
@@ -156,7 +156,7 @@ export async function previewAutoReview(){
  if(!msg||msg.is_user)throw Error('Последний пост — твой. Нужен ответ персонажа');
  const rec=branchRecord(chat,idx),mode=autoScoreSource(rec,autoTagScoring()),base=Math.round((d.score-(rec?.delta||0))*10)/10;
  const payload=buildPayload(chat,idx,d,base,msg.mes);
- const {raw,ms,entry}=await tracked(d,'previews',{system:REVIEW_SYSTEM+memoryGuide(payload.heartMemoryEnabled),user:JSON.stringify(payload),prefill:'{"delta":',maxTokens:tokLimit('autoTokReview',2000),temperature:0.2,includePreset:false});
+ const {raw,ms,entry}=await tracked(d,'previews',{system:REVIEW_SYSTEM+memoryGuide(payload.heartMemoryEnabled)+(d.relationshipContext?.locked?'':RELATION_INFERENCE_GUIDE),user:JSON.stringify(payload),prefill:'{"delta":',maxTokens:tokLimit('autoTokReview',2000),temperature:0.2,includePreset:false});
  const result=parsed(d,entry,()=>parseReview(raw,payload.pace,payload.history.map(m=>m.text).join('\n'),{maxScore:d.maxScore,interval:cfg().autoReviewInterval}));
  {const st=scoreStep({prev:payload.previous.meters,next:result.meters,modelDelta:result.delta,pace:payload.pace,interval:cfg().autoReviewInterval,maxScore:d.maxScore,breakthrough:result.breakthrough});result.delta=mode==='tags'?0:st.delta;if(st.meters)result.meters=st.meters;}
  {const e=emotionState(payload.previous,result,payload.maxMeterChange*(result.breakthrough?2:1));result.meters={...result.meters,...e.meters};result.tension=e.tension;}
@@ -196,7 +196,7 @@ export async function reviewAutoMessage(msg,baseScore,{force=false,scoreMode,sco
  const payload=buildPayload(chat,idx,d,baseScore,original);
  payload.pace=pace;payload.maxMeterChange=meterStep(pace,activeInterval);
  try{
-  const {raw,ms,entry}=await tracked(d,'reviews',{system:REVIEW_SYSTEM+memoryGuide(payload.heartMemoryEnabled),user:JSON.stringify(payload),prefill:'{"delta":',maxTokens:tokLimit('autoTokReview',2000),temperature:0.2,includePreset:false});
+  const {raw,ms,entry}=await tracked(d,'reviews',{system:REVIEW_SYSTEM+memoryGuide(payload.heartMemoryEnabled)+(d.relationshipContext?.locked?'':RELATION_INFERENCE_GUIDE),user:JSON.stringify(payload),prefill:'{"delta":',maxTokens:tokLimit('autoTokReview',2000),temperature:0.2,includePreset:false});
   const result=parsed(d,entry,()=>parseReview(raw,payload.pace,payload.history.map(m=>m.text).join('\n'),{maxScore:d.maxScore,interval:cfg().autoReviewInterval}));
   if(!current()){entry.note='устарело: чат изменился';emit('idle');return false;}
   const proof=String(result.boundaryEvidence||'').replace(/\s+/g,' ').trim();
@@ -211,11 +211,13 @@ export async function reviewAutoMessage(msg,baseScore,{force=false,scoreMode,sco
   {const st=scoreStep({prev:payload.previous.meters,next:result.meters,modelDelta:result.delta,pace:payload.pace,interval:cfg().autoReviewInterval,maxScore:d.maxScore,breakthrough:result.breakthrough});
    result.delta=mode==='tags'?0:st.delta;if(st.meters)result.meters=st.meters;}
   {const e=emotionState(payload.previous,result,payload.maxMeterChange*(result.breakthrough?2:1));result.meters={...result.meters,...e.meters};result.tension=e.tension;}
+  const priorState=relationshipState(d,chat,idx).record;
+  const inferredRelationship=inferRelationship(result.relationship,[...payload.history.map(m=>m.text),payload.reply])||priorState?.inferredRelationship;
   const score=Math.round(Math.max(-100,Math.min(d.maxScore,baseScore+result.delta))*10)/10;
   msg.extra.lsAutoReviews||={};msg.extra.lsAutoReviews[swipe]={version:3,text:original,memory:result.memory,scoreMode:mode,scorePace:pace,contextKey:branchKey(chat,idx),
    delta:Math.round((score-baseScore)*10)/10,reason:result.reason,breakthrough:result.breakthrough,evidence:result.evidence,
    heartMemories:mergeHeartMemories(relationshipState(d,chat,idx).record,result.heartMemories,[...payload.history,{index:payload.replyIndex,text:payload.reply}],{enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d)}),
-   meters:result.meters,tension:result.tension,emotionTags:result.emotionTags,whatChanged:result.whatChanged,secretThought:result.secretThought,next:result.next,summary:result.summary,allowed:result.allowed,barrier:result.barrier,ms};
+   inferredRelationship,meters:result.meters,tension:result.tension,emotionTags:result.emotionTags,whatChanged:result.whatChanged,secretThought:result.secretThought,next:result.next,summary:result.summary,allowed:result.allowed,barrier:result.barrier,ms};
   delete msg.extra.lsAutoAttempt;
   delete msg.extra.lsAutoUnverified;
   if(msg.swipe_info?.[swipe])msg.swipe_info[swipe].extra=structuredClone(msg.extra);
@@ -274,14 +276,14 @@ export async function previewHistoryImport(){
  const draft=createHistoryDraft(null),sample=historySample(chat);
  const current=relationshipState(d,chat).record;
  const payload={card:buildCharacterCardText(getCurrentCharacterCard()).slice(0,7000),
-  relationship:relationshipGuidance(d),
+  relationship:relationshipGuidance(d,current),
   lore:getLorebookTextForGen().slice(0,3000),profile:d._autoProfile?.text||'',
   confirmed:current?{memory:current.memory,allowed:current.allowed,barrier:current.barrier,meters:current.meters,tension:current.tension,emotionTags:current.emotionTags,whatChanged:current.whatChanged,heartMemories:heartMemoryEnabled(d)?heartMemoryDigest(managedHeartState(d,chat,current),12):undefined}:null,
   heartMemoryEnabled:heartMemoryEnabled(d),userNote:d._autoStartNote||'',scoreForReferenceOnly:d.score,...sample};
- const {raw,entry}=await tracked(d,'previews',{system:HISTORY_SYSTEM+memoryGuide(payload.heartMemoryEnabled),user:JSON.stringify(payload),label:'history-import',prefill:'{"summary":',maxTokens:tokLimit('autoTokHistory',3000),temperature:0.2,includePreset:false});
+ const {raw,entry}=await tracked(d,'previews',{system:HISTORY_SYSTEM+memoryGuide(payload.heartMemoryEnabled)+(d.relationshipContext?.locked?'':RELATION_INFERENCE_GUIDE)+'\nReturn a single complete JSON object. Prioritize summary, allowed, barrier and meters; keep other fields concise.',user:JSON.stringify(payload),label:'history-import',prefill:'{"summary":',maxTokens:tokLimit('autoTokHistory',3000),temperature:0.2,includePreset:false});
  const warnings=[];
- const state=parsed(d,entry,()=>{const value=json(raw),s=importState(value,{draft:true,warnings});s.heartMemories=mergeHeartMemories(current,value.heartMemories,sample.messages,{enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d)});return s;});
- if(ticket!==epoch||chatLoveData()!==d||ctx.chat!==chat||chat.length!==draft.before||branchKey(chat)!==draft.contextKey||key(historySources())!==draft.sourceKey||key(relationshipGuidance(d))!==draft.relationshipKey){
+ const state=parsed(d,entry,()=>{const value=json(raw),s=importState(value,{draft:true,warnings});if(!s.summary&&!s.memory)throw Error('ИИ не вернул описание отношений. Попробуй другую модель или ручной ввод.');s.inferredRelationship=inferRelationship(value.relationship,sample.messages.map(m=>m.text))||current?.inferredRelationship;s.heartMemories=mergeHeartMemories(current,value.heartMemories,sample.messages,{enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d)});return s;});
+ if(ticket!==epoch||chatLoveData()!==d||SillyTavern.getContext().chat!==chat||chat.length!==draft.before||branchKey(chat)!==draft.contextKey||key(historySources())!==draft.sourceKey||key(relationshipGuidance(d))!==draft.relationshipKey){
   emit('idle');throw Error('История или карточка изменились. Подхвати актуальную историю ещё раз');
  }
  emit('idle');return {...draft,state,warnings,coverage:sample.coverage,source:'ai'};
@@ -293,6 +295,7 @@ export function applyHistoryImport(draft,edited=draft?.state){
   throw Error('История или карточка изменились после просмотра. Создай новый черновик');
  const state=importState(edited);
  const previous=relationshipState(d,chat).record;
+ state.inferredRelationship=inferRelationship(edited?.inferredRelationship,chat.filter(m=>!m.is_system).map(m=>stripScoreTags(m.mes)))||previous?.inferredRelationship;
  const verified=(heartMemoryEnabled(d)?heartMemories({heartMemories:edited?.heartMemories}):[]).filter(e=>{const m=chat[e.index-1];return m&&!m.is_system&&typeof m.mes==='string'&&stripScoreTags(m.mes).replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').replace(/\s+/g,' ').includes(e.quote);});
  const archive=new Map(heartMemories(previous).map(e=>[e.index+':'+e.kind,e]));for(const e of verified)if(!archive.has(e.index+':'+e.kind))archive.set(e.index+':'+e.kind,e);
  state.heartMemories=heartMemories({heartMemories:[...archive.values()]});
