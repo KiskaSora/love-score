@@ -265,11 +265,12 @@ export async function previewHistoryImport(){
   confirmed:current?{memory:current.memory,allowed:current.allowed,barrier:current.barrier,meters:current.meters}:null,
   userNote:d._autoStartNote||'',scoreForReferenceOnly:d.score,...sample};
  const {raw,entry}=await tracked(d,'previews',{system:HISTORY_SYSTEM,user:JSON.stringify(payload),label:'history-import',prefill:'{"summary":',maxTokens:tokLimit('autoTokHistory',3000),temperature:0.2,includePreset:false});
- const state=parsed(d,entry,()=>importState(json(raw)));
+ const warnings=[];
+ const state=parsed(d,entry,()=>importState(json(raw),{draft:true,warnings}));
  if(ticket!==epoch||chatLoveData()!==d||ctx.chat!==chat||chat.length!==draft.before||branchKey(chat)!==draft.contextKey||key(historySources())!==draft.sourceKey||key(relationshipGuidance(d))!==draft.relationshipKey){
   emit('idle');throw Error('История или карточка изменились. Подхвати актуальную историю ещё раз');
  }
- emit('idle');return {...draft,state,coverage:sample.coverage,source:'ai'};
+ emit('idle');return {...draft,state,warnings,coverage:sample.coverage,source:'ai'};
 }
 export function applyHistoryImport(draft,edited=draft?.state){
  if(!cfg().isEnabled||!autoModeActive())throw Error('Автоматический слоубёрн выключен');

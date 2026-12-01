@@ -25,6 +25,7 @@ export function historyImportHTML(){
  }else{
   const c=v.coverage;
   h+=`<div class="ls-hint">Черновик ещё не влияет на игру.${c?` Передано сообщений: ${c.included} из ${c.total}; сокращено: ${c.truncated}.${c.sampled?' Часть истории пропущена.':''}`:' Ручной ввод, без AI-запроса.'} Проверь уже установленную близость.</div>`;
+  if(v.warnings?.length)h+=`<div class="ls-hint" role="status" style="opacity:1">${icon('fa-triangle-exclamation')} Часть ответа AI восстановлена. Проверь отмеченные поля — новый запрос не нужен.<ul>${v.warnings.map(w=>`<li>${escHtml(w)}</li>`).join('')}</ul></div>`;
   h+=field('summary','Сейчас между вами',240)+field('allowed','Какая близость уже допустима',180)+field('barrier','Что его сдерживает / оставшаяся граница',180)+field('next','Ближайшая небольшая инициатива',160);
   h+=`<details class="ls-adv"><summary>Память и независимые шкалы</summary>${field('memory','Полная память',1200,4)}<div class="ls-hint">Шкалы от 0 до 10. Можно оставить пустыми; они не открывают близость.</div>`;
   for(const [k,label]of Object.entries({feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости'}))h+=`<div class="ls-setup-row"><label for="ls-history-${k}">${label}</label><input class="ls-num-input" type="number" min="0" max="10" step="0.1" id="ls-history-${k}" data-ls-history-meter="${k}" value="${escHtml(String(v.state.meters?.[k]??''))}"></div>`;

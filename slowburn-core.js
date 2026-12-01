@@ -236,19 +236,40 @@ export function historySample(chat, budget=20000, maxMessages=100) {
   return {messages,coverage:{total:all.length,included:messages.length,truncated:messages.filter(m=>m.truncated).length,sampled:chosen.length<all.length}};
 }
 
-export function importState(value) {
-  if(!value||typeof value!=='object')throw Error('Нет описания отношений');
+// AI drafts are recoverable; applying a draft still requires valid, explicit fields.
+export function importState(value, { draft = false, warnings = [] } = {}) {
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Нет описания отношений');
   const limits={summary:240,memory:1200,allowed:180,barrier:180,next:160},state={};
+  const labels={summary:'Описание отношений',memory:'Память',allowed:'Установленная близость',barrier:'Личный барьер',next:'Следующая инициатива',feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости'};
+  const note=(k,reason)=>warnings.push(labels[k]+': '+reason);
   for(const [k,cap]of Object.entries(limits)){
-    if(typeof value[k]!=='string'||value[k].length>cap)throw Error('Некорректное поле состояния: '+k);
-    state[k]=value[k].trim();
+    let v=value[k];
+    if(draft){
+      if(Array.isArray(v)&&v.length&&v.every(x=>typeof x==='string')){
+        v=v.join('; ');note(k,'список преобразован в текст');
+      }
+      if(typeof v!=='string'){v='';note(k,'поле не заполнено или имеет неверный формат');}
+      v=v.trim();
+      if(v.length>cap){
+        const cut=v.slice(0,cap-1).replace(/[\uD800-\uDBFF]$/,'');
+        const boundary=Math.max(cut.lastIndexOf(' '),cut.lastIndexOf('\n'));
+        v=(boundary>=cap*0.7?cut.slice(0,boundary):cut).trimEnd()+'…';
+        note(k,'текст сокращён до '+cap+' символов');
+      }
+      if(!v&&['summary','allowed','barrier'].includes(k)&&typeof value[k]==='string')note(k,'заполни перед применением');
+    }else if(typeof v!=='string'||v.length>cap)throw Error('Некорректное поле состояния: '+k);
+    state[k]=v.trim();
   }
-  if(!state.summary||!state.allowed||!state.barrier)throw Error('Заполни описание отношений, допустимую близость и барьер');
-  if(!state.memory)state.memory=[state.summary,'Allowed: '+state.allowed,'Barrier: '+state.barrier,'Next: '+state.next].join('\n').slice(0,1200);
+  if(!draft&&(!state.summary||!state.allowed||!state.barrier))throw Error('Заполни описание отношений, допустимую близость и барьер');
+  if(!draft&&!state.memory)state.memory=[state.summary,'Allowed: '+state.allowed,'Barrier: '+state.barrier,'Next: '+state.next].join('\n').slice(0,1200);
   state.meters={};
   for(const k of ['feelings','trust','readiness']){
-    const v=value.meters?.[k];if(v==null||v==='')continue;
-    if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>10)throw Error('Шкала должна быть от 0 до 10');
+    let v=value.meters?.[k];if(v==null||v==='')continue;
+    if(draft&&typeof v==='string'&&/^\d+(?:[.,]\d+)?$/.test(v.trim()))v=Number(v.trim().replace(',','.'));
+    if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>10){
+      if(draft){note(k,'некорректная шкала оставлена пустой');continue;}
+      throw Error('Шкала должна быть от 0 до 10');
+    }
     state.meters[k]=Math.round(v*10)/10;
   }
   return state;
