@@ -4,8 +4,8 @@ import { EXT_NAME, defaultSettings, cfg, pruneEmptyChatData } from './config.js'
 import { injectStyles, syncUI, bindMainEvents, renderDebug, openLoveScorePanel } from './ui.js';
 import { createWidget, refreshWidget } from './heart.js';
 import { updatePromptInjection, onMessageReceived, onMessageDeleted, onSwipeGenerationStart, onMessageSwiped, onChatCompletionPromptReady, onTextPromptReady, onGroupGenerationStart, resetGroupSpeaker, setRosterRenderHook, onStreamToken, resetStreamBuf, prepareInitiativeContext } from './prompt.js';
-import { renderGroupNpcs, showAutoRegenStatus, autoRegenAll } from './ai.js';
-import { renderScoreLog, renderMilestones } from './ui.js';
+import { renderGroupNpcs } from './ai.js';
+import { renderScoreLog } from './ui.js';
 import { tr } from './i18n.js';
 import { invalidateAutoReview, prepareAutoProfile, prepareAutoPromptContext } from './slowburn-observer.js';
 import { injectAutoStyles } from './autoview.js';
@@ -30,20 +30,15 @@ function registerWandMenuItem() {
 // ─── Инициализация ────────────────────────────────────────────────────────────
 jQuery(() => {
   try {
-    if (extension_settings[EXT_NAME] && extension_settings[EXT_NAME].autoSlowBurn === undefined) extension_settings[EXT_NAME].autoSlowBurn = false;
     if (!extension_settings[EXT_NAME]) extension_settings[EXT_NAME] = structuredClone(defaultSettings);
     const c = cfg();
     const _savedEnabled = c.isEnabled;
     for (const [k, v] of Object.entries(defaultSettings)) if (k !== 'isEnabled' && c[k] === undefined) c[k] = structuredClone(v);
     c.isEnabled = (_savedEnabled === false) ? false : true;
     if (c.widgetPos && c.widgetPos.top == null) c.widgetPos = null;
-    if (!c.presets)              c.presets = [];
-    if (!c.genScope)             c.genScope = { ...defaultSettings.genScope };
     if (!c.heartStyle)           c.heartStyle = 'svg';
-    if (!c.groupNpcs)            c.groupNpcs = [];
     if (c.groupMode == null)     c.groupMode = false;
     if (!c.genLorebookEntryIds)  c.genLorebookEntryIds = [];
-    if (c.genUseCard == null)    c.genUseCard = true;
 
     // Миграция: ручной ввод Endpoint/API Key убран — API берётся из профилей Connection Manager.
     // Старые значения стираем, чтобы ключ не лежал в настройках открытым текстом.
@@ -66,7 +61,7 @@ jQuery(() => {
     injectAutoStyles();
     // Кнопка «Повторить оценку» из интерфейса: тот же путь, что и для нового ответа (снимок + оценка + очки)
     document.addEventListener('ls-auto-retry', () => {
-      onMessageReceived(syncUI, renderScoreLog, renderMilestones, renderGroupNpcs, showAutoRegenStatus, () => autoRegenAll(syncUI), 'ls-force-review');
+      onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs, 'ls-force-review');
     });
     createWidget(openLoveScorePanel);
     updatePromptInjection();
@@ -89,7 +84,7 @@ jQuery(() => {
     });
     eventSource.on(event_types.MESSAGE_SENT, () => updatePromptInjection());
     eventSource.on(event_types.MESSAGE_RECEIVED, (_msgId, type) =>
-      onMessageReceived(syncUI, renderScoreLog, renderMilestones, renderGroupNpcs, showAutoRegenStatus, () => autoRegenAll(syncUI), type)
+      onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs, type)
     );
 
     // Старт генерации свайпа — откатить инжект к базовому счёту, чтобы AI не считал
@@ -111,12 +106,12 @@ jQuery(() => {
 
     // Листание свайпов — счёт следует за тем вариантом, который сейчас на экране
     if (event_types.MESSAGE_SWIPED) eventSource.on(event_types.MESSAGE_SWIPED, (mesId) =>
-      onMessageSwiped(mesId, () => { refreshWidget(); syncUI(); renderScoreLog(); renderMilestones(); renderGroupNpcs(); })
+      onMessageSwiped(mesId, () => { refreshWidget(); syncUI(); renderScoreLog(); renderGroupNpcs(); })
     );
 
     // Удаление сообщения(ий) в таверне — откатить счёт и эффекты к состоянию «до удалённого поста»
     if (event_types.MESSAGE_DELETED) eventSource.on(event_types.MESSAGE_DELETED, (newLen) =>
-      onMessageDeleted(newLen, () => { refreshWidget(); syncUI(); renderScoreLog(); renderMilestones(); renderGroupNpcs(); })
+      onMessageDeleted(newLen, () => { refreshWidget(); syncUI(); renderScoreLog(); renderGroupNpcs(); })
     );
 
     if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, () => {

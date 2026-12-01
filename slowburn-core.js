@@ -683,3 +683,18 @@ export function runDiagnosticChecks(){
  test('Вероятность не является интервалом',()=>{const n=Array.from({length:1000},(_,i)=>initiativeRoll(123,i)).filter(x=>x<.15).length;return n>110&&n<190;});
  return out;
 }
+
+// Independent NPC changes. No rivalry tax, legacy absolute totals or rule multipliers.
+export function npcScoreUpdates(text,npcs,pace){
+ const clean=String(text||'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
+ const list=(Array.isArray(npcs)?npcs:[]).filter(n=>n&&n.id!=null),updates=new Map();
+ for(const m of clean.matchAll(/<!--\s*\[NPC_SCORE:([^\]:]+):\s*([+-]\d+(?:[.,]\d+)?|0)\s*\]\s*-->/gi)){
+  const key=m[1].trim(),byId=list.filter(n=>String(n.id)===key);
+  const matches=byId.length?byId:list.filter(n=>[n.name,n.nameEn].some(v=>typeof v==='string'&&v.trim().toLowerCase()===key.toLowerCase()));
+  if(matches.length!==1)continue;
+  const n=matches[0],v=m[2].replace(',','.');
+  const result=tagStep({text:'<!-- [LOVE_SCORE:'+v+'] -->',score:n.score,pace,maxScore:n.maxScore,bigCD:n._autoBigCD});
+  updates.set(n.id,{id:n.id,score:Math.round(Math.max(-100,Math.min(n.maxScore,n.score+result.delta))*10)/10,bigCD:result.bigCD});
+ }
+ return [...updates.values()];
+}

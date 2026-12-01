@@ -7,7 +7,7 @@ let epoch=0;
 const pending=new WeakSet();
 const profiling=new WeakSet();
 export function invalidateAutoReview(){epoch++;}
-export function autoModeActive(){return cfg().autoSlowBurn===true&&!cfg().groupMode&&!getNativeGroup();}
+export function autoModeActive(){return !cfg().groupMode&&!getNativeGroup();}
 // Очки ставит основная модель тегом после каждого ответа (по правилам из инжекта); пересмотр AI тогда обновляет только память, границы и шкалы.
 export function autoTagScoring(){return autoModeActive()&&cfg().autoScoreMode!=='review';}
 function key(text){let n=2166136261;for(let i=0;i<text.length;i++)n=Math.imul(n^text.charCodeAt(i),16777619);return text.length+':'+(n>>>0);}
@@ -92,12 +92,12 @@ export function getAutoReviewStatus(){
  const d=chatLoveData(),chat=SillyTavern.getContext().chat||[];
  return reviewSchedule(chat,chat.length,Math.max(d._autoFloor||0,Math.min(chat.length,d._autoLocalStart??chat.length)),cfg().autoReviewInterval);
 }
-export function buildAutoPrompt(d,initiative=''){
+export function buildAutoPrompt(d,initiative='',{forceTags=false}={}){
  // Include the latest completed character reply for a normal turn/continuation.
  // A swipe must exclude the rejected alternative; the generation hook sets this flag.
  const chat=SillyTavern.getContext().chat||[],before=promptBefore??chat.length;
  const last=relationshipState(d,chat,before).record;
- return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d,last),initiative].filter(Boolean).join('\n')},autoTagScoring()?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
+ return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d,last),initiative].filter(Boolean).join('\n')},(forceTags||autoTagScoring())?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
 }
 let promptBefore=null;
 export function prepareAutoPromptContext(type,_opts,dryRun){

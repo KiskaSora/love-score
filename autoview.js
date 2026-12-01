@@ -14,7 +14,7 @@ import { updatePromptInjection, getCurrentInjection } from './prompt.js';
 const $id = id => document.getElementById(id);
 const chatArr = () => { try { return SillyTavern.getContext().chat || []; } catch { return []; } };
 const ico = (n, extra = '') => `<i class="fa-solid ${n}"${extra ? ` style="${extra}"` : ''}></i>`;
-let _reveal = false, _editing = false, _sandboxHtml = '', _status = { state: 'idle', text: '' }, _stTimer = null, _busy = {};
+let _editing = false, _sandboxHtml = '', _status = { state: 'idle', text: '' }, _stTimer = null, _busy = {};
 let _srcCache = { at: 0, len: 0 }, _maxHtml = '';
 
 // ─── Разметка, которую вставляет ui.js ────────────────────────────────────────
@@ -23,10 +23,9 @@ export function autoCardHTML(c, hintsHtml = '') {
     <div class="ls-autocard-top">
       <div class="ls-autocard-ic">${ico('fa-hourglass-half')}</div>
       <div class="ls-autocard-t"><strong>Развитие отношений</strong><small>Темп выбираешь ты</small></div>
-      <label class="ls-aswitch" title="Включить / выключить"><input id="ls-auto-slowburn" type="checkbox"${c.autoSlowBurn ? ' checked' : ''}><span></span></label>
     </div>
     <div id="ls-auto-blocked"></div>
-    <div class="ls-auto-only">
+    <div class="ls-development-options">
       <select id="ls-auto-pace" style="display:none"><option value="slow"${!['very_slow','balanced','fast','free'].includes(c.autoSlowBurnPace)?' selected':''}>Медленный</option><option value="very_slow"${c.autoSlowBurnPace==='very_slow'?' selected':''}>Очень медленный</option><option value="balanced"${c.autoSlowBurnPace==='balanced'?' selected':''}>Умеренный</option><option value="fast"${c.autoSlowBurnPace==='fast'?' selected':''}>Быстрый</option><option value="free"${c.autoSlowBurnPace==='free'?' selected':''}>Свободный</option></select>
       <div class="ls-seg" id="ls-score-seg"><button type="button" data-ls-act="scoremode" data-v="tags">Каждый ответ</button><button type="button" data-ls-act="scoremode" data-v="review">По пересмотру AI</button></div>
       <div class="ls-seg" id="ls-pace-seg"><button type="button" data-ls-act="pace" data-v="very_slow">Очень медленный</button><button type="button" data-ls-act="pace" data-v="slow">Медленный</button><button type="button" data-ls-act="pace" data-v="balanced">Умеренный</button><button type="button" data-ls-act="pace" data-v="fast">Быстрый</button><button type="button" data-ls-act="pace" data-v="free">Свободный</button></div>
@@ -52,8 +51,7 @@ export function autoCardHTML(c, hintsHtml = '') {
       </details>
       <details class="ls-adv"><summary>Как это работает</summary><div class="ls-hint">Очки не открывают близость. Число сообщений само по себе не начисляет баллы.</div>${hintsHtml}</details>
     </div>
-  </div>
-  <div class="ls-locked ls-show-auto">${ico('fa-lock')}<span>Ручные модификаторы</span><button type="button" class="menu_button" id="ls-reveal-manual" data-ls-act="reveal-manual">Показать</button></div>`;
+  </div>`;
 }
 // Опасная зона во вкладке «Хранилище»: сбросить этот чат или удалить данные всех чатов
 export function storageDangerHTML() {
@@ -65,7 +63,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.30';
+const EXT_VERSION = '2.0.0-beta.31';
 let diagnosticChecks=null;
 const renderFaults=new Set();
 export function diagHTML() {
@@ -93,7 +91,7 @@ export function buildReport() {
   let pr = null; try { pr = ctx.extensionSettings?.connectionManager?.profiles?.find(x => x.id === c.genProfileId); } catch {}
   L.push('Love Score · отчёт для диагностики', `Версия расширения: ${EXT_VERSION}`, `Создан: ${new Date().toLocaleString('ru')}`,
     `Браузер: ${navigator.userAgent}`, `Окно: ${window.innerWidth}×${window.innerHeight}`, '',
-    '— Настройки —', `Love Score включён: ${yn(c.isEnabled)}`, `Авто-слоубёрн: ${yn(c.autoSlowBurn)} · темп: ${c.autoSlowBurnPace || 'slow'}`,
+    '— Настройки —', `Love Score включён: ${yn(c.isEnabled)}`, `Движок: 2.0 · темп: ${c.autoSlowBurnPace || 'slow'}`,
     `Авто-режим действует в этом чате: ${yn(autoModeActive())}`, `Режим окружения: ${yn(c.groupMode)} · групповой чат: ${yn(getNativeGroup())}`,
     `Префилл: ${yn(c.autoPrefill)} · фигурные пробелы: ${yn(c.autoFigureSpaces)} · без размышлений: ${yn(c.autoNoThink)} · ожидание: ${c.autoTimeoutSec || 90} с`,
     `Простой вид: ${yn(c.simpleView)}`, '',
@@ -143,28 +141,20 @@ export function applyAutoClasses() {
     r.classList.toggle('ls-simple', !!c.simpleView&&!getNativeGroup()&&!c.groupMode);
     r.classList.toggle('ls-native-group',!!getNativeGroup());
 
-    r.classList.toggle('ls-reveal-manual', _reveal);
     const act = r.querySelector('.ls-nav-tab.active');
     if (act && getComputedStyle(act).display === 'none') r.querySelector('.ls-nav-tab[data-tab="overview"]')?.click();
   });
-  const rb = $id('ls-reveal-manual'); if (rb) rb.textContent = _reveal ? 'Скрыть' : 'Показать';
 }
 
 // ─── Карточка режима: темп, шкала, чипы ───────────────────────────────────────
 function renderAutoCard() {
   const c = cfg(), d = chatLoveData(), pace = ['very_slow','balanced','fast','free'].includes(c.autoSlowBurnPace)?c.autoSlowBurnPace:'slow';
   document.querySelectorAll('#ls-pace-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === pace));
-  const tagsMode = c.autoScoreMode !== 'review';
-  document.querySelectorAll('#ls-score-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === (tagsMode ? 'tags' : 'review')));
+  const group=!!getNativeGroup()||c.groupMode,tagsMode=group||c.autoScoreMode!=='review';
+  document.querySelectorAll('#ls-score-seg button').forEach(b=>{b.classList.toggle('on',b.dataset.v===(tagsMode?'tags':'review'));b.disabled=group&&b.dataset.v==='review';});
   const sv = $id('ls-simple-view'); if (sv) sv.checked = !!c.simpleView;
   const bl = $id('ls-auto-blocked');
-  if (bl) {
-    const on = c.autoSlowBurn === true;
-    const why = !on ? '' : !c.isEnabled ? 'Love Score выключен (галочка «Включено» на вкладке «Обзор»).'
-      : getNativeGroup() ? 'В группе настрой анализ героев в Обзоре.'
-      : c.groupMode ? 'Для NPC настрой анализ героев в Обзоре.' : '';
-    bl.innerHTML = why ? `<div class="ls-retry">${ico('fa-triangle-exclamation', 'color:#e8923a')} <b>Авто-режим включён, но не работает.</b><div class="ls-hint" style="margin:4px 0">${why}</div>${c.isEnabled && c.groupMode && !getNativeGroup() ? `<button type="button" class="menu_button" data-ls-act="group-off">${ico('fa-users-slash')} Выключить режим окружения</button>` : ''}</div>` : '';
-  }
+  if(bl)bl.innerHTML=group?'<div class="ls-hint">В этом чате очки начисляются за каждый ответ. Эмоции героев пересматриваются отдельно в Обзоре.</div>':!c.isEnabled?'<div class="ls-hint">Love Score выключен.</div>':'';
   const pf = $id('ls-auto-prefill'); if (pf) pf.checked = c.autoPrefill === true;
   const nt = $id('ls-auto-nothink'); if (nt) nt.checked = c.autoNoThink === true;
   const fs = $id('ls-auto-figspaces'); if (fs) fs.checked = c.autoFigureSpaces === true;
@@ -195,10 +185,10 @@ function renderAutoCard() {
   const avg = u?.reviews ? Math.round((u.inTok + u.outTok) / Math.max(1, u.reviews + u.profiles + u.previews)) : 0;
   const chip = (cls, icon, t) => `<span class="ls-chip ${cls}">${ico(icon)} ${escHtml(t)}</span>`;
   ch.innerHTML = [
-    d._autoProfile?.text ? chip('ok', 'fa-circle-check', d._autoProfile.manual ? 'Профиль: правка вручную' : 'Профиль готов') : chip('w', 'fa-circle-exclamation', 'Профиль не создан'),
+    ...(group?[]:[d._autoProfile?.text ? chip('ok', 'fa-circle-check', d._autoProfile.manual ? 'Профиль: правка вручную' : 'Профиль готов') : chip('w', 'fa-circle-exclamation', 'Профиль не создан')]),
     prof ? chip('p', 'fa-plug', 'AI: ' + prof.name) : chip('w', 'fa-plug-circle-xmark', 'AI-профиль не выбран'),
     chip('', 'fa-coins', avg ? `≈${avg} ток. на редкий запрос` : 'обычный ход — без отдельного AI'),
-    chip('', 'fa-clock', `До пересмотра: ${getAutoReviewStatus().remaining} ответов`),
+    group?chip('', 'fa-users', 'Анализ героев — в Обзоре'):chip('', 'fa-clock', `До пересмотра: ${getAutoReviewStatus().remaining} ответов`),
   ].join('');
 }
 
@@ -206,17 +196,16 @@ function renderAutoCard() {
 function renderWizard() {
   const host = $id('ls-auto-wizard'); if (!host) return;
   const c = cfg(), d = chatLoveData(), profiles = getConnectionProfiles();
-  const s1 = !!c.genProfileId && profiles.some(p => p.id === c.genProfileId), s2 = c.autoSlowBurn === true, s3 = !!d._autoProfile?.text;
-  if (getNativeGroup() || c.autoWizardHidden || (s1 && s2 && s3)) { host.innerHTML = ''; return; }
+  const s1 = !!c.genProfileId && profiles.some(p => p.id === c.genProfileId), s3 = !!d._autoProfile?.text;
+  if (getNativeGroup() || c.groupMode || c.autoWizardHidden || (s1 && s3)) { host.innerHTML = ''; return; }
   const n = (done, i) => `<span class="ls-wiz-n${done ? ' done' : ''}">${done ? ico('fa-check') : i}</span>`;
   const opts = '<option value="">— выбрать —</option>' + profiles.map(p => `<option value="${escHtml(p.id)}"${p.id === c.genProfileId ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
   host.innerHTML = `<div class="ls-wizard">
     <div class="ls-wiz-h">${ico('fa-wand-magic-sparkles')}<strong>Быстрый старт</strong><button type="button" class="ls-wiz-x" data-ls-act="wiz-hide" title="Скрыть">${ico('fa-xmark')}</button></div>
     <div class="ls-wiz-step">${n(s1, 1)}<div><b>Выбери AI-профиль</b>
       ${profiles.length ? `<select id="ls-wiz-profile" class="ls-num-input">${opts}</select>` : '<small class="ls-warn">Профилей подключения нет: включи Connection Manager в таверне.</small>'}</div></div>
-    <div class="ls-wiz-step">${n(s2, 2)}<div><b>Включи SlowBurn</b>${s2 ? '' : `<button type="button" class="menu_button" data-ls-act="wiz-enable">${ico('fa-toggle-on')} Включить</button>`}</div></div>
-    <div class="ls-wiz-step">${n(s3, 3)}<div><b>Профиль характера</b><small>1 AI-запрос</small>
-      ${s3 ? '' : `<button type="button" class="menu_button" data-ls-act="prof-make"${s1 && s2 ? '' : ' disabled'}>${ico(_busy.make ? 'fa-circle-notch fa-spin' : 'fa-user-pen')} Создать профиль</button>`}</div></div>
+    <div class="ls-wiz-step">${n(s3, 2)}<div><b>Профиль характера</b><small>1 AI-запрос</small>
+      ${s3 ? '' : `<button type="button" class="menu_button" data-ls-act="prof-make"${s1 ? '' : ' disabled'}>${ico(_busy.make ? 'fa-circle-notch fa-spin' : 'fa-user-pen')} Создать профиль</button>`}</div></div>
   </div>`;
 }
 
@@ -254,7 +243,7 @@ function injectionPaneHTML() {
 }
 let overviewChat=null,overviewEpoch=0;
 function syncOverviewContext(){
-  const id=getChatId();if(overviewChat!==id){overviewChat=id;overviewEpoch++;_sandboxHtml='';_maxHtml='';_editing=false;_reveal=false;_injectOpen=false;}
+  const id=getChatId();if(overviewChat!==id){overviewChat=id;overviewEpoch++;_sandboxHtml='';_maxHtml='';_editing=false;_injectOpen=false;}
   return overviewEpoch;
 }
 function renderOverview() {
@@ -553,13 +542,12 @@ function onClick(e) {
   if (act.startsWith('relation-')) { handleRelationshipAction(act); return; }
   if (act.startsWith('history-')) { handleHistoryAction(act); return; }
   if (act === 'scoremode') {
+    if(getNativeGroup()||c.groupMode)return;
     c.autoScoreMode = b.dataset.v === 'review' ? 'review' : 'tags'; saveSettingsDebounced(); updatePromptInjection(); renderAutoCard(); autoviewSync();
   } else if (act === 'pace') {
     const sel = $id('ls-auto-pace'); if (sel) { sel.value = b.dataset.v; sel.dispatchEvent(new Event('change', { bubbles: true })); }
     renderAutoCard();
-  } else if (act === 'reveal-manual') { _reveal = !_reveal; applyAutoClasses(); }
-  else if (act === 'wiz-hide') { c.autoWizardHidden = true; saveSettingsDebounced(); renderWizard(); }
-  else if (act === 'wiz-enable') { const k = $id('ls-auto-slowburn'); if (k) { k.checked = true; k.dispatchEvent(new Event('change', { bubbles: true })); } autoviewSync(); }
+  } else if (act === 'wiz-hide') { c.autoWizardHidden = true; saveSettingsDebounced(); renderWizard(); }
   else if (act === 'set-stage') {
     const i = +b.dataset.i, pt = stagePoint(i, d.maxScore), v = $id('ls-val');
     if (v) { v.value = pt; v.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -661,7 +649,7 @@ const AUTO_CSS = `
 .ls-auto-on:not(.ls-reveal-manual) .ls-hide-auto{display:none!important}
 .ls-panel-inner:not(.ls-auto-on) .ls-show-auto,.ls-panel-inner:not(.ls-auto-on) .ls-auto-only{display:none!important}
 .ls-auto-on.ls-reveal-manual .ls-hide-auto{opacity:.5}
-.ls-simple .ls-nav-tab[data-tab="rules"],.ls-simple .ls-nav-tab[data-tab="ai"],.ls-simple .ls-nav-tab[data-tab="group"],.ls-simple .ls-nav-tab[data-tab="presets"],.ls-simple .ls-nav-tab[data-tab="debug"]{display:none!important}
+.ls-simple .ls-nav-tab[data-tab="ai"],.ls-simple .ls-nav-tab[data-tab="group"],.ls-simple .ls-nav-tab[data-tab="debug"]{display:none!important}
 .ls-dash{position:relative}
 .ls-dash-spark{display:none!important}
 .ls-dash-collapse{display:none!important}

@@ -1,9 +1,8 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, defaultSettings, escHtml, getActiveInterp, toast, addToLog, roundScore, fmtScore, addScar, getActiveScars, getScoreHistory, getCurrentRoute, reanchorSnapshots, getCharKey, getCharName, getCharProfile, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
+import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, escHtml, toast, addToLog, roundScore, fmtScore, getScoreHistory, reanchorSnapshots, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance, heartColor, heartStroke, HEART_P } from './heart.js';
-import { updatePromptInjection, buildPrompt }            from './prompt.js';
-import { savePreset, importPresetFromJSON, exportPresetJSON, deletePreset, loadPresetUI, autoSnapshot, saveCharProfile, deleteCharProfile, applyCharProfileToCurrentChat } from './state.js';
-import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, onGenerateClick, onGenerateEventsClick, onGenerateRoutesClick, onAnalyzeClick, getConnectionProfiles, autoRegenAll, showAutoRegenStatus, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
+import { updatePromptInjection, getCurrentInjection }            from './prompt.js';
+import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, getConnectionProfiles, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
 import { observeTree, tr } from './i18n.js';
 import { autoCardHTML, autoProfilePaneHTML, storageDangerHTML, diagHTML, autoviewSync, autoviewDash, bindAutoView } from './autoview.js';
 
@@ -420,11 +419,6 @@ export function settingsPanelHTML() {
   const c = cfg();
   const _profiles = getConnectionProfiles();
   const profOpts = '<option value="">-- выбери профиль --</option>' + _profiles.map(p => `<option value="${escHtml(p.id)}"${p.id===c.genProfileId?' selected':''}>${escHtml(p.name)}${p.model?' · '+escHtml(p.model):''}</option>`).join('');
-  const lang = c.genLang||'ru', curNotes = escHtml(c.genUserNotes||'');
-  const sc  = c.genScope || defaultSettings.genScope;
-  const chk = (id, val, label) => `<label class="ls-scope-item"><input type="checkbox" id="${id}"${val?' checked':''}> ${label}</label>`;
-  const _curRt = loveData().relationType;
-  const curGenRt = (_curRt && _curRt !== 'neutral') ? _curRt : '';
   const lookSwitch=(id,key,icon,label)=>`<button type="button" class="ls-look-toggle" id="${id}" data-ls-look="${key}" role="switch" aria-checked="${c[key]!==false}"><i class="fa-solid ${icon}"></i><span>${label}</span><span class="ls-look-track" aria-hidden="true"><i></i></span></button>`;
 
   const groupContent = `
@@ -450,92 +444,6 @@ export function settingsPanelHTML() {
       <div id="ls-group-list"></div>
     </div>`;
 
-  // Карточка-модификатор: скрытый чекбокс (тот же id, что и раньше) + кликабельный заголовок-label.
-  // Визуал вкл/выкл и раскрытие — через :has(:checked) в CSS; тело сохраняет свой id (управляется syncUI).
-  const modCard = (id, col, icon, name, desc, on, body='') =>
-    `<div class="ls-mod-card" style="--mc:${col};">
-      <input type="checkbox" id="${id}" class="ls-mod-toggle"${on?' checked':''}>
-      <label class="ls-mod-head" for="${id}">
-        <i class="ls-mod-ic fa-solid ${icon}"></i>
-        <div class="ls-mod-txt"><div class="ls-mod-name">${name}</div><div class="ls-mod-desc">${desc}</div></div>
-        <span class="ls-switch"></span>
-      </label>${body?`<button type="button" class="ls-mod-expand" aria-expanded="false"><i class="fa-solid fa-sliders"></i><span>Параметры</span><i class="fa-solid fa-chevron-down ls-mod-chevron"></i></button>${body}`:'' }
-    </div>`;
-
-  const hardcoreBody = `<div id="ls-hardcore-body" class="ls-mod-body" style="${c.hardcoreMode?'':'display:none;'}">
-      <div class="ls-hint" style="opacity:.5;">Прирост обрезается, штрафы усилены, очки остывают при простое. Перекрывает SlowBurn.</div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Макс. прирост за ответ:</span>
-        <input type="number" id="ls-hc-cap" class="ls-num-input" min="0.1" max="5" step="0.1" style="width:58px;">
-      </div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Множитель штрафов:</span>
-        <input type="number" id="ls-hc-negmult" class="ls-num-input" min="1" max="5" step="0.1" style="width:58px;">
-        <span style="font-size:11px;opacity:.35;">× к минусам</span>
-      </div>
-      <div class="ls-row"><label class="checkbox_label" for="ls-hc-decay"><input type="checkbox" id="ls-hc-decay"><span>Decay — очки остывают при простое</span></label></div>
-      <div id="ls-hc-decay-body" style="${c.hardcoreDecayEnabled?'':'display:none;'}">
-        <div class="ls-row" style="gap:6px;">
-          <span style="font-size:12px;opacity:.6;white-space:nowrap;">Остывать на</span>
-          <input type="number" id="ls-hc-decay-step" class="ls-num-input" min="0.1" max="5" step="0.1" style="width:52px;">
-          <span style="font-size:12px;opacity:.6;white-space:nowrap;">каждые</span>
-          <input type="number" id="ls-hc-decay-int" class="ls-num-input" min="1" max="20" step="1" style="width:48px;">
-          <span style="font-size:12px;opacity:.6;">ходов</span>
-        </div>
-      </div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Кулдаун прорыва:</span>
-        <input type="number" id="ls-hc-bt-cd" class="ls-num-input" min="0" max="100" step="1" style="width:52px;">
-        <span style="font-size:12px;opacity:.6;">сообщ.</span>
-      </div>
-    </div>`;
-
-  const coldBody = `<div id="ls-coldstart-body" class="ls-mod-body" style="${c.coldStartEnabled?'':'display:none;'}">
-      <div class="ls-hint" style="opacity:.5;">Стена недоверия в начале. Применяется к чатам без данных Love Score. Текущий чат не трогает.</div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Стартовый счёт:</span>
-        <input type="number" id="ls-cs-score" class="ls-num-input" min="-100" max="0" step="1" style="width:62px;">
-        <button type="button" id="ls-cs-apply" class="menu_button" style="white-space:nowrap;font-size:11px;" title="Сбросить текущий чат в стартовое значение">Применить к этому чату</button>
-      </div>
-    </div>`;
-
-  const scarsBody = `<div id="ls-scars-settings-body" class="ls-mod-body" style="${c.scarsEnabled?'':'display:none;'}">
-      <div class="ls-hint" style="opacity:.5;">Крупное падение оставляет шрам — персонаж помнит обиду даже после примирения. AI может отметить рану сам тегом [SCAR:…].</div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Шрам при падении на</span>
-        <input type="number" id="ls-scar-threshold" class="ls-num-input" min="1" max="100" step="1" style="width:52px;">
-        <span style="font-size:12px;opacity:.6;">и больше</span>
-      </div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Заживает при +</span>
-        <input type="number" id="ls-scar-heal" class="ls-num-input" min="0" max="200" step="1" style="width:52px;">
-        <span style="font-size:12px;opacity:.6;">над точкой обиды</span>
-        <span style="font-size:10px;opacity:.35;">0 = навсегда</span>
-      </div>
-    </div>`;
-
-  const streakBody = `<div id="ls-streak-body" class="ls-mod-body" style="${c.streakEnabled!==false?'':'display:none;'}">
-      <div class="ls-hint" style="opacity:.5;">Несколько положительных ответов подряд усиливают следующий прирост. В hardcore разово поднимают кап.</div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Серия от</span>
-        <input type="number" id="ls-streak-needed" class="ls-num-input" min="2" max="10" step="1" style="width:48px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">плюсов · множитель ×</span>
-        <input type="number" id="ls-streak-mult" class="ls-num-input" min="1" max="3" step="0.1" style="width:52px;">
-      </div>
-    </div>`;
-
-  const momentumBody = `<div id="ls-momentum-body" class="ls-mod-body" style="${c.momentumEnabled!==false?'':'display:none;'}">
-      <div class="ls-hint" style="opacity:.5;">После крупного изменения персонаж несколько ходов «под впечатлением». На счёт не влияет — только на отыгрыш.</div>
-      <div class="ls-row" style="gap:6px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Сдвиг от</span>
-        <input type="number" id="ls-momentum-threshold" class="ls-num-input" min="1" max="50" step="1" style="width:48px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">держится</span>
-        <input type="number" id="ls-momentum-turns" class="ls-num-input" min="1" max="10" step="1" style="width:48px;">
-        <span style="font-size:12px;opacity:.6;">ходов</span>
-      </div>
-    </div>`;
-
-  // ── Вкладка «Обзор»: живое состояние, история, шрамы ──
   const overviewContent = `
     <div class="ls-row"><label class="checkbox_label" for="ls-enabled"><input type="checkbox" id="ls-enabled"><span>Включено</span></label></div>
     <div id="ls-auto-wizard"></div>
@@ -549,50 +457,19 @@ export function settingsPanelHTML() {
       <input id="ls-max" type="number" min="1" class="ls-num-input" style="width:72px;">
       <button type="button" id="ls-reset-btn" class="menu_button">Сбросить</button>
     </div></details>
-    <div class="ls-hide-auto">
-    <div class="ls-rel-type-row">
-      ${Object.entries(RELATION_TYPES).map(([k,v]) => `<span class="ls-rel-type-btn ls-rt-${k}" data-rt="${k}" title="${v.label}">${rtIcon(k)}</span>`).join('')}
-      <span class="ls-rel-type-label" id="ls-rt-label"></span>
-    </div>
-    <div id="ls-type-info"></div>
-    <div id="ls-active-state" style="display:none;"><strong>Сейчас:</strong> <span id="ls-active-text"></span></div>
-    </div>
     <div id="ls-sparkline-section" style="display:none;">
       <div class="ls-sparkline-label">Динамика очков</div>
       <div id="ls-sparkline"></div>
     </div>
-    <details class="ls-fold ls-hide-auto"><summary><i class="fa-solid fa-clock-rotate-left"></i> История очков</summary>
+    <details class="ls-fold"><summary><i class="fa-solid fa-clock-rotate-left"></i> История очков</summary>
     <div class="ls-actions"><button type="button" id="ls-log-clear" class="menu_button ls-log-clear">Очистить историю</button></div>
     <div id="ls-score-log"></div></details>
     <details class="ls-fold ls-show-auto"><summary><i class="fa-solid fa-clock-rotate-left"></i> История оценок</summary><div id="ls-auto-log"></div></details>
-    <div class="ls-hide-auto">
-    <div id="ls-scars-section" style="display:none;">
-      <div class="ls-section-title"><i class="fa-solid fa-bandage" style="margin-right:6px;opacity:.7;"></i>Шрамы</div>
-      <div class="ls-hint">Глубокие обиды, которые персонаж помнит даже после примирения.</div>
-      <div class="ls-row" style="gap:6px;">
-        <input type="text" id="ls-scar-add-input" class="ls-api-field" style="flex:1;" placeholder="Записать обиду вручную...">
-        <button type="button" id="ls-scar-add-btn" class="menu_button" style="white-space:nowrap;">+ Шрам</button>
-      </div>
-      <div id="ls-scars-container"></div>
-    </div></div>`;
+`;
 
-  // ── Вкладка «Режимы»: модификаторы-карточки + вид/инжект ──
+  // Развитие отношений и внешний вид
   const modesContent = `
-    ${autoCardHTML(c, `<div class="ls-hint">Выбери профиль во вкладке AI. Профиль характера создаётся один раз и обновляется при изменении карточки или выбранного лорбука. После ответа — короткая оценка событий для следующего хода. Текст ответов не меняется. Пока только одиночные чаты без режима окружения.</div>
-<div class="ls-hint">В автоматическом режиме таблицы правил, события, Hardcore, серии и остывание не применяются. Старые настройки сохраняются для ручного режима. Существенный сюжетный прорыв может дать до +10.</div>`)}
-
-    <div class="ls-hide-auto">
-    <div class="ls-section-title" style="margin-top:0;">Игровые модификаторы</div>
-    <div class="ls-hint">Нажми на карточку, чтобы включить режим. На телефоне параметры открываются отдельно.</div>
-    <div class="ls-mod-grid">
-      ${modCard('ls-gradual','#7dd6c0','fa-gauge-high','SlowBurn','±2 макс за ответ — медленное сближение', (c.gradualProgression ?? true))}
-      ${modCard('ls-hardcore','#ff5577','fa-skull','Hardcore','Сложно набрать, штрафы усилены', c.hardcoreMode, hardcoreBody)}
-      ${modCard('ls-coldstart','#5b8fd6','fa-snowflake','Холодный старт','Новые чаты начинаются в минусе', c.coldStartEnabled, coldBody)}
-      ${modCard('ls-scars-enabled','#c77d8f','fa-bandage','Шрамы','Память о крупных обидах', c.scarsEnabled, scarsBody)}
-      ${modCard('ls-streak-enabled','#e8923a','fa-fire','Серия','Бонус за плюсы подряд', (c.streakEnabled!==false), streakBody)}
-      ${modCard('ls-momentum-enabled','#9a7bd6','fa-water','Импульс','Эхо после крупного сдвига', (c.momentumEnabled!==false), momentumBody)}
-    </div>
-    </div>
+    ${autoCardHTML(c, '<div class="ls-hint">Очки и эмоции отражают происходящее в истории. Для групп и NPC доступны индивидуальные очки и пакетный анализ в Обзоре.</div>')}
     <details class="ls-fold ls-appearance" id="ls-appearance-panel" open><summary><i class="fa-solid fa-palette"></i> Внешний вид</summary>
     <div class="ls-palette-grid" role="group" aria-label="Палитра">
       ${[['pastel','Нежная'],['dark','Тёмная'],['classic','Классическая']].map(([key,label])=>{const p=appearanceColors(key);return `<button type="button" class="ls-palette-choice${appearancePalette()===key?' on':''}" data-ls-palette="${key}" aria-pressed="${appearancePalette()===key}"><span class="ls-palette-dots">${[p.rose,p.blue,p.sage,p.sand].map(v=>`<i style="background:${v}"></i>`).join('')}</span><span>${label}</span></button>`;}).join('')}
@@ -620,16 +497,6 @@ export function settingsPanelHTML() {
     </div>
     </details>
     <details class="ls-fold ls-inject-options"><summary><i class="fa-solid fa-code"></i> Инжект</summary>
-    <div class="ls-hide-auto">
-    <div class="ls-row" style="gap:6px;align-items:center;">
-      <span style="font-size:12px;opacity:.6;white-space:nowrap;">Тон инжекта:</span>
-      <select id="ls-inject-tone" class="ls-num-input" style="width:auto;flex:1;max-width:180px;">
-        <option value="strict">Строгие правила</option>
-        <option value="hints">Подсказки</option>
-        <option value="monologue">Внутренний монолог</option>
-      </select>
-    </div>
-    </div>
     <div class="ls-row" style="gap:6px;align-items:center;">
       <span style="font-size:12px;opacity:.6;white-space:nowrap;">Глубина инжекта:</span>
       <input type="number" id="ls-inject-depth" class="ls-num-input" min="0" max="8" step="1" style="width:64px;">
@@ -643,74 +510,14 @@ export function settingsPanelHTML() {
         <option value="assistant">Ассистент</option>
       </select>
     </div>
-    <div class="ls-hide-auto">
-    <div class="ls-row" style="font-size:11px;opacity:.45;margin-top:-4px;">Если модель не пишет тег счёта — попробуй «Пользователь»: многие модели и пресеты лучше слушаются такой роли.</div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-hide-rules"><input type="checkbox" id="ls-hide-rules"><span><i class="fa-solid fa-mask" style="margin-right:6px;opacity:.85;"></i>Скрытые правила (не показывать боту таблицу очков)</span></label></div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-scale-compact"><input type="checkbox" id="ls-scale-compact"><span><i class="fa-solid fa-compress" style="margin-right:6px;opacity:.85;"></i>Компактная шкала — слать боту только текущий диапазон и соседние, а не все сразу</span></label></div>
     <div class="ls-row" style="gap:8px;align-items:center;flex-wrap:wrap;"><label class="checkbox_label" for="ls-strip-tags"><input type="checkbox" id="ls-strip-tags"><span><i class="fa-solid fa-eraser" style="margin-right:6px;opacity:.85;"></i>Вырезать теги из старых постов (экономит токены; в самом чате они остаются)</span></label>
       <span style="font-size:12px;opacity:.75;">оставлять в последних</span>
       <input type="number" id="ls-keep-tags" class="ls-num-input" min="0" max="20" step="1" value="${cfg().keepTagMsgs ?? 3}" title="Сколько последних постов оставить с тегами как образец для модели" style="width:56px;">
       <span style="font-size:12px;opacity:.75;">постах</span></div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-score-reason"><input type="checkbox" id="ls-score-reason"><span><i class="fa-solid fa-comment-dots" style="margin-right:6px;opacity:.85;"></i>Обоснование в логе (AI пишет причину к счёту)</span></label></div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-quiet-scoring"><input type="checkbox" id="ls-quiet-scoring"><span><i class="fa-solid fa-volume-xmark" style="margin-right:6px;opacity:.85;"></i>Тихий подсчёт (не засорять размышления модели)</span></label></div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-restore-stream-tag"><input type="checkbox" id="ls-restore-stream-tag"><span><i class="fa-solid fa-rotate-left" style="margin-right:6px;opacity:.85;"></i>Вернуть потерянный тег из стрима</span></label></div></div></details>`;
-
-  const rulesContent = `
-    <div class="ls-section-title" style="margin-top:0;">Правила изменения</div>
-    <div class="ls-hint">За что растут и падают очки.</div>
-    <div id="ls-changes-container"></div>
-    <div class="ls-section-title">Поведение по диапазонам</div>
-    <div class="ls-hint">Описывай поведение для позитивных и негативных значений.</div>
-    <div id="ls-interp-container"></div>
-    <div class="ls-section-title">Романтические события</div>
-    <div class="ls-hint">При достижении порога персонаж инициирует событие.</div>
-    <div class="ls-row" style="gap:8px;align-items:center;margin:2px 0 4px;">
-      <span style="font-size:12px;opacity:.75;">Не чаще одного события раз в</span>
-      <input type="number" id="ls-milestone-min-msgs" class="ls-num-input" min="0" max="100" step="1" value="${cfg().milestoneMinMsgs ?? 6}" title="Минимум ответов ИИ между событиями (и от начала чата до первого). 0 — без ограничения." style="width:56px;">
-      <span style="font-size:12px;opacity:.75;">ответов ИИ</span>
-    </div>
-    <div class="ls-hint" style="margin-top:-2px;">Даже если счёт уже позволяет — событие не всплывёт, пока с начала чата (и с прошлого события) не наберётся столько ответов. Защита от «только познакомились, а уже свадьба».</div>
-    <div class="ls-gen-events-row">
-      <button type="button" id="ls-gen-events-btn" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles"></i> Сгенерировать события</button>
-      <span style="font-size:12px;opacity:.6;white-space:nowrap;">до</span>
-      <input type="number" id="ls-gen-events-max" class="ls-num-input" min="10" max="100000" step="10" value="${(loveData().maxScore)||100}" title="Верхний порог событий (поднимет максимум при необходимости)" style="width:84px;">
-      <span style="font-size:12px;opacity:.6;white-space:nowrap;">шт.</span>
-      <input type="number" id="ls-gen-events-count" class="ls-num-input" min="0" max="40" step="1" value="8" title="Сколько событий сгенерировать (0 = на усмотрение ИИ)" style="width:56px;">
-    </div>
-    <div class="ls-hint" style="margin-top:2px;">Генерирует только события, растягивая пороги до указанного значения. Правила и диапазоны не трогаются. Источник берётся из вкладки AI.</div>
-    <div id="ls-gen-events-status" style="font-size:11px;opacity:.6;margin:2px 0 6px;min-height:14px;"></div>
-    <div class="ls-milestone-reset-row"><button type="button" id="ls-milestone-reset-all" class="menu_button">Сбросить все</button></div>
-    <div id="ls-milestones-container"></div>
-    <div class="ls-section-title" style="display:flex;align-items:center;gap:8px;"><span><i class="fa-solid fa-code-fork" style="margin-right:6px;opacity:.7;"></i>Маршруты</span> <label class="checkbox_label" style="margin:0 0 0 auto;gap:5px;font-weight:400;"><input type="checkbox" id="ls-routes-enabled"><span style="font-size:11px;opacity:.7;">вкл</span></label></div>
-    <div class="ls-hint">Ветки развития по типу отношений. Активной становится та, чей тип совпадает с текущим (любовь, одержимость, охлаждение…) — она задаёт тон сцены и может включать правила только для этой ветки.</div>
-    <div class="ls-gen-events-row">
-      <button type="button" id="ls-gen-routes-btn" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles"></i> Сгенерировать маршруты</button>
-    </div>
-    <div class="ls-hint" style="margin-top:2px;">ИИ создаёт по ветке на каждый тип отношений под этого персонажа (любовь, одержимость, дружба…). Заменяет текущие маршруты. Источник — из вкладки AI.</div>
-    <div id="ls-gen-routes-status" style="font-size:11px;opacity:.6;margin:2px 0 6px;min-height:14px;"></div>
-    <div id="ls-routes-container" style="${cfg().routesEnabled?'':'display:none;'}"></div>`;
+    <div class="ls-row"><label class="checkbox_label" for="ls-restore-stream-tag"><input type="checkbox" id="ls-restore-stream-tag"><span><i class="fa-solid fa-rotate-left" style="margin-right:6px;opacity:.85;"></i>Вернуть потерянный тег из стрима</span></label></div></details>`;
 
   const aiContent = `
-    <div class="ls-hint">Выбери что генерировать, подключи API и нажми кнопку.</div>
-    <div style="font-size:11px;opacity:.5;font-weight:600;letter-spacing:.4px;text-transform:uppercase;margin-bottom:5px;">Что генерировать</div>
-    <div class="ls-scope-grid">
-      ${chk('ls-scope-changes',sc.changes,'Правила изменений')}
-      ${chk('ls-scope-pos-ranges',sc.positiveRanges,'Диапазоны позитив')}
-      ${chk('ls-scope-neg-ranges',sc.negativeRanges,'Диапазоны негатив (-100…-1)')}
-      ${chk('ls-scope-milestones',sc.milestones,'Романтические события')}
-      ${chk('ls-scope-max',sc.suggestedMax,'Предложить макс. очки')}
-    </div>
-    <div class="ls-row" style="margin-bottom:6px;gap:8px;">
-      <span style="font-size:12px;opacity:.6;white-space:nowrap;">Тип для генерации:</span>
-      ${rtSelectHTML(curGenRt, { id: 'ls-gen-reltype', auto: true, grow: true })}
-    </div>
-    <div class="ls-hint" style="margin-top:-2px;">Задаёт вайб: ИИ генерит паттерны именно под этот тип (любовь ≠ одержимость). «Авто» — по типу, определённому в чате.</div>
-    <div class="ls-row" style="margin-bottom:6px;gap:12px;"><span style="font-size:12px;opacity:.6;white-space:nowrap;">Язык:</span>
-      <label class="checkbox_label" style="margin:0;gap:5px;"><input type="radio" name="ls-lang" id="ls-lang-ru" value="ru"${lang==='ru'?' checked':''}> <span>Русский</span></label>
-      <label class="checkbox_label" style="margin:0;gap:5px;"><input type="radio" name="ls-lang" id="ls-lang-en" value="en"${lang==='en'?' checked':''}> <span>English</span></label>
-    </div>
-    <label class="ls-api-label">Особые пожелания</label>
-    <textarea id="ls-gen-notes" class="ls-api-field" rows="2" placeholder="Например: не добавляй события про брак..." style="resize:vertical;font-family:inherit;font-size:12px;line-height:1.5;">${curNotes}</textarea>
+    <div class="ls-section-title">Подключение для анализа отношений</div>
     <label class="ls-api-label">Профиль подключения</label>
     <div class="ls-model-row">
       <select id="ls-gen-profile-select">${profOpts}</select>
@@ -718,10 +525,10 @@ export function settingsPanelHTML() {
     </div>
     <div class="ls-hint">Берёт сохранённые подключения из Connection Manager таверны (API, ключ и модель уже настроены там). Ничего вводить не нужно. Если список пуст — создай профиль в Connection Manager.</div>
     <div class="ls-section-title" style="margin-top:10px;"><i class="fa-solid fa-database" style="margin-right:6px;opacity:.7;"></i>Источник данных</div>
-    <div class="ls-hint">Выбери один или оба — ИИ получит всю инфу вместе.</div>
+    <div class="ls-hint">Карточка персонажа используется для анализа; лорбук можно подключить дополнительно.</div>
     <div class="ls-source-grid">
       <label class="ls-source-card" id="ls-src-card-label">
-        <input type="checkbox" id="ls-gen-use-card"${c.genUseCard!==false?' checked':''}>
+        <input type="checkbox" id="ls-gen-use-card" checked disabled>
         <div class="ls-source-card-inner"><i class="fa-solid fa-address-card ls-source-icon"></i><div class="ls-source-card-title">Карточка</div><div class="ls-source-card-sub" id="ls-src-card-name">&nbsp;</div></div>
         <div class="ls-source-check"><i class="fa-solid fa-check"></i></div>
       </label>
@@ -743,66 +550,7 @@ export function settingsPanelHTML() {
     </div>
     <div id="ls-source-summary" class="ls-source-summary"></div>
     <div id="ls-char-preview" style="margin-bottom:6px;"><img id="ls-char-avatar" class="ls-avatar-hidden" src="" alt=""><span id="ls-char-avatar-name" style="font-size:12px;opacity:.6;"></span></div>
-    <div class="ls-row" style="margin-bottom:6px;gap:6px;">
-      <span style="font-size:12px;opacity:.6;white-space:nowrap">Сообщений из чата:&nbsp;</span>
-      <input type="number" id="ls-gen-msg-count" class="ls-num-input" min="0" max="200" style="width:60px" value="${c.chatAnalysisMsgCount||20}">
-      <span style="font-size:10px;opacity:.35;margin-left:2px">0 = без истории</span>
-    </div>
-    <button type="button" id="ls-gen-btn" class="menu_button" style="width:100%;display:flex;align-items:center;justify-content:center;gap:7px;"><i class="fa-solid fa-wand-magic-sparkles"></i>Сгенерировать</button>
-    <div id="ls-gen-status"></div>
-    <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color,rgba(255,255,255,.08));">
-      <div class="ls-section-title" style="margin-top:0;">Анализ чата</div>
-      <div class="ls-hint">ИИ читает историю чата + карту персонажа и предлагает счёт отношений</div>
-      <button type="button" id="ls-analyze-btn" class="menu_button" style="width:100%"><i class="fa-solid fa-chart-line"></i> Анализировать чат</button>
-      <div id="ls-analyze-status" style="font-size:11px;color:var(--SmartThemeBodyColor,#aaa);opacity:.6;margin-top:5px;min-height:14px;"></div>
-      <div id="ls-analyze-result"></div>
-    </div>
-    <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color,rgba(255,255,255,.08));">
-      <div class="ls-section-title" style="margin-top:0;"><i class="fa-solid fa-rotate" style="margin-right:5px;"></i>Авто-регенерация</div>
-      <div class="ls-hint">Каждые N сообщений ИИ полностью пересоздаёт правила изменений, диапазоны и события.</div>
-      <div class="ls-row"><label class="checkbox_label" for="ls-autosuggest-enabled"><input type="checkbox" id="ls-autosuggest-enabled"${c.autoSuggestEnabled?' checked':''}><span>Включить авто-регенерацию</span></label></div>
-      <div class="ls-row" style="gap:8px;">
-        <span style="font-size:12px;opacity:.6;white-space:nowrap;">Каждые</span>
-        <input type="number" id="ls-autosuggest-interval" class="ls-num-input" min="5" max="100" style="width:60px;" value="${c.autoSuggestInterval||20}">
-        <span style="font-size:12px;opacity:.6;">сообщений</span>
-        <button type="button" id="ls-autosuggest-now" class="menu_button" title="Регенерировать прямо сейчас"><i class="fa-solid fa-rotate"></i></button>
-      </div>
-      <div id="ls-autosuggest-progress" style="font-size:11px;opacity:.45;margin-bottom:4px;min-height:14px;"></div>
-      <div id="ls-autosuggest-result"></div>
-    </div>`;
-
-  const presetsContent = `
-    <div class="ls-section-title">Профиль персонажа</div>
-    <div class="ls-hint">Правила, диапазоны, события и максимум, привязанные к карточке: каждый НОВЫЙ чат с этим персонажем начнётся с них, а не с дефолта. Уже идущие чаты не меняются.</div>
-    <div id="ls-charprofile-status" style="font-size:11px;opacity:.6;margin:2px 0 6px;"></div>
-    <div class="ls-row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-      <button type="button" id="ls-charprofile-save" class="menu_button"><i class="fa-solid fa-user-gear"></i> Сохранить текущие правила как профиль</button>
-      <button type="button" id="ls-charprofile-apply" class="menu_button" title="Заменить правила этого чата профилем"><i class="fa-solid fa-download"></i> Применить к этому чату</button>
-      <button type="button" id="ls-charprofile-del" class="menu_button" title="Удалить профиль"><i class="fa-solid fa-trash"></i></button>
-    </div>
-    <div class="ls-hint">Сохраняй и загружай наборы правил. Авто-снапшот делается перед каждой генерацией.</div>
-    <div id="ls-load-mode-box">
-      <div style="font-size:11px;opacity:.5;margin-bottom:5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;">Режим применения</div>
-      <div class="ls-load-mode-row">
-        <label class="checkbox_label" style="margin:0;gap:5px;"><input type="radio" name="ls-load-mode" value="replace" checked> <span>Заменить</span></label>
-        <label class="checkbox_label" style="margin:0;gap:5px;"><input type="radio" name="ls-load-mode" value="merge"> <span>Дополнить</span></label>
-      </div>
-      <div class="ls-load-checks">
-        <label class="ls-scope-item"><input type="checkbox" id="ls-load-changes" checked> Правила</label>
-        <label class="ls-scope-item"><input type="checkbox" id="ls-load-ranges" checked> Диапазоны</label>
-        <label class="ls-scope-item"><input type="checkbox" id="ls-load-milestones" checked> События</label>
-        <label class="ls-scope-item"><input type="checkbox" id="ls-load-maxscore" checked> Макс. очки</label>
-      </div>
-    </div>
-    <div class="ls-row" style="margin-top:8px;">
-      <input type="text" id="ls-preset-name-input" class="ls-api-field" style="flex:1;" placeholder="Название пресета...">
-      <button type="button" id="ls-preset-save" class="menu_button" style="white-space:nowrap;">Сохранить</button>
-    </div>
-    <div class="ls-row">
-      <button type="button" id="ls-preset-import-file-btn" class="menu_button"><i class="fa-solid fa-folder-open"></i> Импорт из файла</button>
-      <input type="file" id="ls-preset-file-input" accept=".json,application/json" style="display:none;">
-    </div>
-    <div id="ls-preset-list"></div>`;
+`;
 
   const debugContent = `
     ${diagHTML()}
@@ -837,7 +585,7 @@ export function settingsPanelHTML() {
         </div>
         <div class="ls-dash-avatar" id="ls-dash-avatar" hidden><i class="fa-solid fa-user"></i><img alt="" onerror="this.style.display='none'"></div>
         <div class="ls-dash-info">
-          <div class="ls-dash-title"><i class="fa-solid fa-heart"></i> Love Score</div>
+          <div class="ls-dash-title"><i class="fa-solid fa-heart"></i> Love Score 2.0</div>
           <span class="ls-dash-chip" id="ls-dash-chip"></span>
           <span class="ls-dash-status" id="ls-dash-status"></span>
         </div>
@@ -846,14 +594,12 @@ export function settingsPanelHTML() {
       </div>
       <div class="ls-nav" aria-label="Love Score">
         <div class="ls-nav-tab active" data-tab="overview" role="button" tabindex="0"><i class="fa-solid fa-chart-simple"></i><span>Обзор</span></div>
-        <div class="ls-nav-tab" data-tab="modes" role="button" tabindex="0"><i class="fa-solid fa-sliders"></i><span>Режимы</span></div>
-        <div class="ls-nav-tab" data-tab="group" role="button" tabindex="0"><i class="fa-solid fa-users"></i><span>Окружение</span></div>
+        <div class="ls-nav-tab" data-tab="modes" role="button" tabindex="0"><i class="fa-solid fa-sliders"></i><span>Развитие</span></div>
+        <div class="ls-nav-tab" data-tab="group" role="button" tabindex="0"><i class="fa-solid fa-users"></i><span>Герои</span></div>
         <button type="button" class="ls-nav-more" aria-expanded="false" aria-controls="ls-nav-extra"><i class="fa-solid fa-ellipsis"></i><span>Ещё</span></button>
         <div class="ls-nav-extra" id="ls-nav-extra">
           <div class="ls-nav-tab ls-show-auto" data-tab="profile" role="button" tabindex="0"><i class="fa-solid fa-id-card"></i><span>Профиль</span></div>
-          <div class="ls-nav-tab" data-tab="rules" role="button" tabindex="0"><i class="fa-solid fa-scroll"></i><span>Правила</span></div>
           <div class="ls-nav-tab" data-tab="ai" role="button" tabindex="0"><i class="fa-solid fa-wand-magic-sparkles"></i><span>AI</span></div>
-          <div class="ls-nav-tab" data-tab="presets" role="button" tabindex="0"><i class="fa-solid fa-floppy-disk"></i><span>Пресеты</span></div>
           <div class="ls-nav-tab" data-tab="debug" role="button" tabindex="0"><i class="fa-solid fa-bug"></i><span>Отладка</span></div>
           <div class="ls-nav-tab" data-tab="storage" role="button" tabindex="0"><i class="fa-solid fa-database"></i><span>Хранилище</span></div>
         </div>
@@ -861,10 +607,8 @@ export function settingsPanelHTML() {
       <div class="ls-tab-pane active" data-pane="overview">${overviewContent}</div>
       <div class="ls-tab-pane" data-pane="modes">${modesContent}</div>
       <div class="ls-tab-pane" data-pane="profile">${autoProfilePaneHTML()}</div>
-      <div class="ls-tab-pane" data-pane="rules">${rulesContent}</div>
       <div class="ls-tab-pane" data-pane="ai">${aiContent}</div>
       <div class="ls-tab-pane" data-pane="group">${groupContent}</div>
-      <div class="ls-tab-pane" data-pane="presets">${presetsContent}</div>
       <div class="ls-tab-pane" data-pane="debug">${debugContent}</div>
       <div class="ls-tab-pane" data-pane="storage">${storageContent}</div>
     </div>`;
@@ -1004,37 +748,6 @@ export function renderScoreLog() {
   }).join('');
 }
 
-export function renderScars() {
-  const sec = document.getElementById('ls-scars-section');
-  const ct  = document.getElementById('ls-scars-container');
-  const c = cfg(), d = loveData(), scars = d.scars || [];
-  if (sec) sec.style.display = (c.scarsEnabled || scars.length) ? '' : 'none';
-  if (!ct) return;
-  if (!scars.length) { ct.innerHTML = '<div style="font-size:11px;opacity:.3;padding:5px 6px;">Шрамов пока нет</div>'; return; }
-  ct.innerHTML = scars.map(s => {
-    const healed = !!s.healed, dc = healed ? 'rgba(120,200,120,.7)' : '#d77d8f', bg = healed ? 'rgba(80,180,80,.05)' : 'rgba(200,80,110,.06)';
-    const badge = healed ? '<span style="font-size:10px;color:#7cc97c;">зажил</span>' : '<span style="font-size:10px;color:#d77d8f;">открыт · точка '+escHtml(String(s.atScore))+'</span>';
-    return '<div class="ls-scar-row" data-id="'+s.id+'" style="display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:6px;margin-bottom:5px;background:'+bg+';border-left:2px solid '+dc+';">'
-      + '<div style="flex:1;min-width:0;">'
-      +   '<div style="font-size:12px;color:var(--SmartThemeBodyColor,#ddd);'+(healed?'opacity:.55;text-decoration:line-through;':'')+'line-height:1.4;">'+escHtml(s.text)+'</div>'
-      +   '<div style="margin-top:2px;">'+badge+' <span style="font-size:10px;opacity:.3;">'+escHtml(s.date||'')+'</span></div>'
-      + '</div>'
-      + '<button type="button" class="menu_button ls-scar-heal" data-id="'+s.id+'" title="'+(healed?'Открыть заново':'Залечить вручную')+'" style="padding:2px 7px!important;font-size:11px!important;"><i class="fa-solid '+(healed?'fa-rotate-left':'fa-check')+'"></i></button>'
-      + '<button type="button" class="menu_button ls-del-btn ls-scar-del" data-id="'+s.id+'" title="Удалить" style="padding:2px 7px!important;font-size:11px!important;"><i class="fa-solid fa-xmark"></i></button>'
-      + '</div>';
-  }).join('');
-  $(ct).off('click','.ls-scar-heal').on('click','.ls-scar-heal', function() {
-    const d2 = loveData(), sc = (d2.scars||[]).find(x => x.id === String($(this).data('id')));
-    if (sc) { sc.healed = !sc.healed; reanchorSnapshots(d2,{scarHealed:{id:sc.id,healed:sc.healed}}); saveSettingsDebounced(); updatePromptInjection(); renderScars(); }
-  });
-  $(ct).off('click','.ls-scar-del').on('click','.ls-scar-del', function() {
-    const d2 = loveData(), id = String($(this).data('id'));
-    d2.scars = (d2.scars||[]).filter(x => x.id !== id);
-    reanchorSnapshots(d2,{scarDrop:id});
-    saveSettingsDebounced(); updatePromptInjection(); renderScars();
-  });
-}
-
 export function renderSparkline() {
   const sec = document.getElementById('ls-sparkline-section'), ct = document.getElementById('ls-sparkline');
   const c = cfg(), d = loveData(), pts = getScoreHistory(d, 14);
@@ -1102,253 +815,14 @@ export function renderHeaderDash() {
   autoviewDash();
 }
 
-export function renderRoutes() {
-  const ct = document.getElementById('ls-routes-container'); if (!ct) return;
-  const d = loveData(), routes = d.routes || [], cur = getCurrentRoute(d);
-  let html = '';
-  routes.forEach((rr, i) => {
-    const active = cur && cur.id === rr.id;
-    const tcol = (RELATION_TYPES[rr.relationType] || RELATION_TYPES.neutral).color;
-    html += `<div class="ls-card ls-card-neu" data-idx="${i}" style="${active?'border-color:rgba(150,120,210,.7);':''}">
-      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;">
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <span class="ls-route-badge" style="color:${tcol};font-size:10px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;">${active?'<i class="fa-solid fa-play" style="font-size:8px;margin-right:3px;"></i>сейчас':'ветка'}</span>
-          <input type="text" class="ls-route-name ls-api-field" value="${escHtml(rr.name||'')}" data-idx="${i}" placeholder="Название ветки..." style="flex:1;min-width:110px;">
-          ${rtSelectHTML(rr.relationType, { idx: i, inputCls: 'ls-route-type' })}
-        </div>
-        <textarea class="ls-route-desc ls-textarea-field" data-idx="${i}" rows="2" placeholder="Тон, поведение и ставки этой ветки...">${escHtml(rr.description||'')}</textarea>
-      </div>
-      <button type="button" class="ls-del-route menu_button ls-del-btn" data-idx="${i}"><i class="fa-solid fa-times"></i></button>
-    </div>`;
-  });
-  html += '<button type="button" id="ls-add-route" class="menu_button ls-add-btn"><i class="fa-solid fa-plus"></i> Добавить ветку</button>';
-  ct.innerHTML = html;
-  $('.ls-route-name').off('input').on('input', function(){ loveData().routes[+$(this).data('idx')].name = this.value; saveSettingsDebounced(); updatePromptInjection(); });
-  $('.ls-route-type').off('change').on('change', function(){ loveData().routes[+$(this).data('idx')].relationType = this.value; saveSettingsDebounced(); updatePromptInjection(); renderRoutes(); renderChanges(); });
-  $('.ls-route-desc').off('input').on('input', function(){ loveData().routes[+$(this).data('idx')].description = this.value; saveSettingsDebounced(); updatePromptInjection(); });
-  $('.ls-del-route').off('click').on('click', function(){ loveData().routes.splice(+$(this).data('idx'),1); saveSettingsDebounced(); updatePromptInjection(); renderRoutes(); renderChanges(); });
-  $('#ls-add-route').off('click').on('click', () => {
-    loveData().routes.push({ id: Date.now().toString(36)+Math.random().toString(36).slice(2,5), name:'', relationType:'romance', description:'' });
-    saveSettingsDebounced(); renderRoutes(); renderChanges();
-  });
+export function renderDebug(){
+ const ct=document.getElementById('ls-debug-content');if(!ct)return;
+ const c=cfg(),d=chatLoveData(),injection=getCurrentInjection(),prompt=injection?.text||'';
+ ct.innerHTML='<div class="ls-debug-block"><div class="ls-debug-label">Движок 2.0</div><div class="ls-hint">Темп: '+escHtml(c.autoSlowBurnPace||'slow')+' · Очки: '+escHtml(fmtScore(d.score))+' / '+escHtml(String(d.maxScore))+'</div><div class="ls-hint">Старые правила, маршруты и модификаторы не исполняются.</div></div>'+
+ '<details class="ls-fold"><summary>Текущий инжект (может содержать личные данные)</summary><div class="ls-hint">Фактически установленный промпт текущего чата; проверяй перед отправкой.</div><textarea id="ls-debug-prompt" readonly>'+escHtml(prompt||'Инжект ещё не установлен')+'</textarea><button type="button" class="menu_button" id="ls-debug-copy-prompt">Скопировать</button></details>';
+ document.getElementById('ls-debug-copy-prompt')?.addEventListener('click',()=>navigator.clipboard?.writeText(prompt).then(()=>toast('success','Промпт скопирован')).catch(()=>{}));
 }
 
-function renderCharProfileStatus() {
-  const el = document.getElementById('ls-charprofile-status'); if (!el) return;
-  const key = getCharKey(), prof = getCharProfile();
-  if (!key) el.textContent = 'Сейчас открыта группа или нет персонажа — профиль недоступен';
-  else if (prof) el.textContent = 'Профиль «' + (prof.charName || getCharName() || key) + '» есть' + (prof.updatedAt ? ' · обновлён ' + prof.updatedAt : '');
-  else el.textContent = 'Для «' + (getCharName() || key) + '» профиля пока нет — новые чаты стартуют с дефолтных правил';
-  ['ls-charprofile-save'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !key; });
-  ['ls-charprofile-apply','ls-charprofile-del'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !prof; });
-}
-
-export function renderPresets() {
-  renderCharProfileStatus();
-  const ct = document.getElementById('ls-preset-list'); if (!ct) return;
-  const presets = cfg().presets || [];
-  if (!presets.length) { ct.innerHTML = '<div style="font-size:11px;opacity:.3;padding:5px;">Нет сохранённых пресетов</div>'; return; }
-  ct.innerHTML = [...presets].reverse().map(p => {
-    const isSnap = p.name.startsWith('🔄');
-    return '<div class="ls-preset-row'+(isSnap?' ls-preset-snap':'')+'">'
-      +'<div class="ls-preset-info"><div class="ls-preset-name">'+escHtml(p.name)+'</div><div class="ls-preset-meta">'+escHtml(p.createdAt||'')+(p.maxScore?' · макс '+p.maxScore:'')+'</div></div>'
-      +'<div class="ls-preset-actions">'
-      +'<button type="button" class="menu_button ls-preset-btn ls-preset-load" data-id="'+p.id+'">Загрузить</button>'
-      +'<button type="button" class="menu_button ls-preset-btn ls-preset-export" data-id="'+p.id+'">JSON</button>'
-      +'<button type="button" class="menu_button ls-preset-btn ls-del-btn ls-preset-del" data-id="'+p.id+'"><i class="fa-solid fa-xmark"></i></button>'
-      +'</div></div>';
-  }).join('');
-  $(ct).off('click','.ls-preset-load').on('click','.ls-preset-load', function() {
-    const id = $(this).data('id'), p = (cfg().presets||[]).find(x => x.id === String(id)); if (p) loadPresetUI(p);
-  });
-  $(ct).off('click','.ls-preset-export').on('click','.ls-preset-export', function() {
-    const id = $(this).data('id'), p = (cfg().presets||[]).find(x => x.id === String(id)); if (p) exportPresetJSON(p);
-  });
-  $(ct).off('click','.ls-preset-del').on('click','.ls-preset-del', function() { deletePreset(String($(this).data('id'))); renderPresets(); });
-}
-
-export function renderChanges() {
-  const ct = document.getElementById('ls-changes-container'); if (!ct) return;
-  const d = loveData(), arr = d.scoreChanges || []; let html = '';
-  const cfgRoutes = (d.routes || []).filter(r => (r.name||'').trim());
-  const routesOn = cfg().routesEnabled && cfgRoutes.length;
-  arr.forEach((c, i) => {
-    const pos = c.delta >= 0, cls = pos ? 'ls-card-pos' : 'ls-card-neg';
-    const icon = pos ? '<i class="fa-solid fa-heart ls-heart-icon ls-icon-pos"></i>' : '<i class="fa-solid fa-heart-crack ls-heart-icon ls-icon-neg"></i>';
-    const ph   = pos ? 'При каких условиях растёт...' : 'При каких условиях падает...';
-    const hasCond = c.minScore != null || c.maxScore != null || c.route;
-    const routeOpts = '<option value="">любой маршрут</option>' + cfgRoutes.map(r => '<option value="'+r.id+'"'+(c.route===r.id?' selected':'')+'>'+escHtml(r.name)+'</option>').join('');
-    html += `<div class="ls-card ${cls}" data-idx="${i}">
-      <div class="ls-heart-box">${icon}<input type="number" class="ls-delta-input ls-num-input" value="${c.delta}" data-idx="${i}" style="width:56px;font-weight:600;"></div>
-      <textarea class="ls-change-desc ls-textarea-field" data-idx="${i}" rows="2" placeholder="${ph}">${escHtml(c.description)}</textarea>
-      <button type="button" class="ls-del-change menu_button ls-del-btn" data-idx="${i}"><i class="fa-solid fa-times"></i></button>
-      <div class="ls-cond-row" data-idx="${i}" style="flex-basis:100%;display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.06);">
-        <span style="font-size:10px;opacity:.4;text-transform:uppercase;letter-spacing:.04em;">если${hasCond?'':' (необязательно)'}:</span>
-        <span style="font-size:11px;opacity:.55;">счёт от</span>
-        <input type="number" class="ls-cond-min ls-num-input" data-idx="${i}" value="${c.minScore!=null?c.minScore:''}" placeholder="—" style="width:48px;">
-        <span style="font-size:11px;opacity:.55;">до</span>
-        <input type="number" class="ls-cond-max ls-num-input" data-idx="${i}" value="${c.maxScore!=null?c.maxScore:''}" placeholder="—" style="width:48px;">
-        ${routesOn?`<span style="font-size:11px;opacity:.55;margin-left:4px;">маршрут:</span><select class="ls-cond-route ls-num-input" data-idx="${i}" style="width:auto;max-width:140px;">${routeOpts}</select>`:''}
-      </div>
-    </div>`;
-  });
-  html += '<button type="button" id="ls-add-change" class="menu_button ls-add-btn"><i class="fa-solid fa-plus"></i> Добавить правило</button>';
-  ct.innerHTML = html; bindChangesEv();
-}
-
-export function renderInterps() {
-  const ct = document.getElementById('ls-interp-container'); if (!ct) return;
-  const d = loveData(), arr = d.scaleInterpretations || []; let html = '';
-  arr.forEach((ip, i) => {
-    const act = d.score >= ip.min && d.score <= ip.max, isNeg = ip.max < 0;
-    const bst = act ? (isNeg ? 'border-color:rgba(80,200,0,.7);' : 'border-color:rgba(180,100,120,.6);') : '';
-    const cls = isNeg ? 'ls-card-neg' : 'ls-card-neu';
-    const lbl = act ? '<i class="fa-solid fa-play" style="font-size:8px;margin-right:3px;"></i>активно' : (isNeg ? '<i class="fa-solid fa-skull"></i> негатив' : 'диапазон');
-    html += `<div class="ls-card ${cls}" data-idx="${i}" style="${bst}">
-      <div class="ls-range-box"><span class="ls-range-label">${lbl}</span>
-        <div class="ls-range-inner">
-          <input type="number" class="ls-interp-min ls-range-input" value="${ip.min}" data-idx="${i}">
-          <span class="ls-range-sep">—</span>
-          <input type="number" class="ls-interp-max ls-range-input" value="${ip.max}" data-idx="${i}">
-        </div>
-      </div>
-      <textarea class="ls-interp-desc ls-textarea-field" data-idx="${i}" rows="3" placeholder="Описание поведения...">${escHtml(ip.description)}</textarea>
-      <button type="button" class="ls-del-interp menu_button ls-del-btn" data-idx="${i}"><i class="fa-solid fa-times"></i></button>
-    </div>`;
-  });
-  html += '<button type="button" id="ls-add-interp" class="menu_button ls-add-btn"><i class="fa-solid fa-plus"></i> Добавить диапазон</button>';
-  ct.innerHTML = html;
-  const act = getActiveInterp(), box = document.getElementById('ls-active-state'), txt = document.getElementById('ls-active-text');
-  if (box && txt) { if (act?.description?.trim()) { txt.textContent = act.description.trim(); box.style.display = 'block'; } else box.style.display = 'none'; }
-  bindInterpEv();
-}
-
-export function renderMilestones() {
-  const ct = document.getElementById('ls-milestones-container'); if (!ct) return;
-  const d = loveData(), arr = d.milestones || []; let html = '';
-  arr.forEach((m, i) => {
-    const reached = d.score >= m.threshold, dc = m.done ? ' ls-done' : '';
-    const rs = reached && !m.done ? 'border-color:rgba(200,160,80,.65);' : '';
-    const st = m.done ? 'выполнено' : (reached ? 'пора!' : 'ждёт'), sc = (!m.done && reached) ? ' ls-status-due' : '';
-    html += `<div class="ls-card ls-card-milestone${dc}" data-idx="${i}" style="${rs}">
-      <div class="ls-milestone-left">
-        <div class="ls-milestone-threshold-wrap">
-          <span class="ls-milestone-threshold-label">от</span>
-          <input type="number" class="ls-milestone-thr-input ls-num-input" value="${m.threshold}" data-idx="${i}" min="0" style="width:56px;">
-        </div>
-        <input type="checkbox" class="ls-milestone-done-cb" data-idx="${i}" ${m.done ? 'checked' : ''}>
-        <span class="ls-milestone-status${sc}">${st}</span>
-      </div>
-      <textarea class="ls-milestone-desc ls-textarea-field" data-idx="${i}" rows="3" placeholder="Что должен сделать персонаж...">${escHtml(m.description)}</textarea>
-      <button type="button" class="ls-del-milestone menu_button ls-del-btn" data-idx="${i}"><i class="fa-solid fa-times"></i></button>
-    </div>`;
-  });
-  html += '<button type="button" id="ls-add-milestone" class="menu_button ls-add-btn"><i class="fa-solid fa-plus"></i> Добавить событие</button>';
-  ct.innerHTML = html; bindMilestonesEv();
-}
-
-// ─── Привязка событий форм ────────────────────────────────────────────────────
-function bindChangesEv() {
-  $('.ls-delta-input').off('change').on('change', function() { loveData().scoreChanges[+$(this).data('idx')].delta = parseInt(this.value)||0; saveSettingsDebounced(); updatePromptInjection(); renderChanges(); });
-  $('.ls-change-desc').off('input').on('input',  function() { loveData().scoreChanges[+$(this).data('idx')].description = this.value; saveSettingsDebounced(); updatePromptInjection(); });
-  $('.ls-del-change').off('click').on('click',   function() { loveData().scoreChanges.splice(+$(this).data('idx'),1); saveSettingsDebounced(); updatePromptInjection(); renderChanges(); });
-  $('#ls-add-change').off('click').on('click',   () => { loveData().scoreChanges.push({delta:1,description:''}); saveSettingsDebounced(); renderChanges(); });
-  $('.ls-cond-min').off('change').on('change', function(){ const v=this.value.trim(); loveData().scoreChanges[+$(this).data('idx')].minScore = v===''?null:(parseInt(v)||0); saveSettingsDebounced(); updatePromptInjection(); });
-  $('.ls-cond-max').off('change').on('change', function(){ const v=this.value.trim(); loveData().scoreChanges[+$(this).data('idx')].maxScore = v===''?null:(parseInt(v)||0); saveSettingsDebounced(); updatePromptInjection(); });
-  $('.ls-cond-route').off('change').on('change', function(){ const v=this.value; loveData().scoreChanges[+$(this).data('idx')].route = v||null; saveSettingsDebounced(); updatePromptInjection(); });
-}
-function bindInterpEv() {
-  $('.ls-interp-min').off('change').on('change',  function() { loveData().scaleInterpretations[+$(this).data('idx')].min = parseInt(this.value)||0; saveSettingsDebounced(); updatePromptInjection(); renderInterps(); });
-  $('.ls-interp-max').off('change').on('change',  function() { loveData().scaleInterpretations[+$(this).data('idx')].max = parseInt(this.value)||0; saveSettingsDebounced(); updatePromptInjection(); renderInterps(); });
-  $('.ls-interp-desc').off('input').on('input',   function() { loveData().scaleInterpretations[+$(this).data('idx')].description = this.value; saveSettingsDebounced(); updatePromptInjection(); });
-  $('.ls-del-interp').off('click').on('click',    function() { loveData().scaleInterpretations.splice(+$(this).data('idx'),1); saveSettingsDebounced(); updatePromptInjection(); renderInterps(); });
-  $('#ls-add-interp').off('click').on('click',    () => { const a=loveData().scaleInterpretations, lm=a[a.length-1]?.max??0; a.push({min:lm+1,max:lm+10,description:''}); saveSettingsDebounced(); renderInterps(); });
-}
-function bindMilestonesEv() {
-  $('.ls-milestone-thr-input').off('change').on('change', function() { loveData().milestones[+$(this).data('idx')].threshold = parseInt(this.value)||0; saveSettingsDebounced(); updatePromptInjection(); renderMilestones(); });
-  $('.ls-milestone-done-cb').off('change').on('change',   function() { const d=loveData(), m=d.milestones[+$(this).data('idx')]; m.done = this.checked; reanchorSnapshots(d,{milestone:{threshold:m.threshold,done:this.checked}}); saveSettingsDebounced(); updatePromptInjection(); renderMilestones(); });
-  $('.ls-milestone-desc').off('input').on('input',        function() { loveData().milestones[+$(this).data('idx')].description = this.value; saveSettingsDebounced(); updatePromptInjection(); });
-  $('.ls-del-milestone').off('click').on('click',         function() { loveData().milestones.splice(+$(this).data('idx'),1); saveSettingsDebounced(); updatePromptInjection(); renderMilestones(); });
-  $('#ls-add-milestone').off('click').on('click', () => { const a=loveData().milestones, l=a[a.length-1]?.threshold??0; a.push({threshold:l+10,description:'',done:false}); saveSettingsDebounced(); renderMilestones(); });
-  $('#ls-milestone-reset-all').off('click').on('click', () => { const d=loveData(); d.milestones.forEach(m => m.done = false); reanchorSnapshots(d,{milestonesAll:false}); saveSettingsDebounced(); updatePromptInjection(); renderMilestones(); toast('info','Все события сброшены'); });
-}
-
-// ─── Отладка ──────────────────────────────────────────────────────────────────
-export function renderDebug() {
-  const ct = document.getElementById('ls-debug-content'); if (!ct) return;
-  const c = cfg(), d = chatLoveData();
-  const npcs    = d.groupNpcs || [];
-  const rt      = RELATION_TYPES[d.relationType||'neutral'] || RELATION_TYPES.neutral;
-  const interp  = getActiveInterp();
-  const pending = (d.milestones||[]).filter(m => !m.done && d.score >= m.threshold);
-  const prompt  = cfg().isEnabled ? buildPrompt() : tr('(расширение отключено)');
-  const msgCtr  = c._autoSuggestMsgCounter || 0, interval = c.autoSuggestInterval || 20;
-
-  const statHTML = `<div class="ls-debug-block">
-    <div class="ls-debug-label"><i class="fa-solid fa-gauge-high"></i> Текущее состояние</div>
-    <div class="ls-debug-stat-grid">
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val" style="color:${rt.color};">${d.score} / ${d.maxScore}</span><span class="ls-debug-stat-key">Love Score</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val" style="color:${rt.color};"><i class="fa-solid ${rt.icon||'fa-heart'}" style="margin-right:5px;font-size:12px;"></i>${escHtml(rt.label)}</span><span class="ls-debug-stat-key">Тип отношений</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val">${escHtml(interp?.description?.slice(0,30)||'—')}</span><span class="ls-debug-stat-key">Активный диапазон</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val">${pending.length}</span><span class="ls-debug-stat-key">Событий в очереди</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val">${c.autoSuggestEnabled?msgCtr+' / '+interval:'выкл'}</span><span class="ls-debug-stat-key">Авто-реген</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val">${c.gradualProgression?'±2':'без огр.'}</span><span class="ls-debug-stat-key">SlowBurn</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val">${tr(({strict:'строгий',hints:'подсказки',monologue:'монолог'})[c.injectTone||'strict'])}${c.hideRules?' · '+tr('скрыто'):''}${c.scaleCompact?' · '+tr('шкала сжата'):''} · @${c.injectDepth??0}${c.injectRole&&c.injectRole!=='system'?' · '+c.injectRole:''}</span><span class="ls-debug-stat-key">Тон инжекта</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val" style="${c.hardcoreMode?'color:#ff5577;':''}">${c.hardcoreMode?('+'+(c.hardcorePositiveCap ?? 0.5)+' / ×'+(c.hardcoreNegativeMult ?? 2)):'выкл'}</span><span class="ls-debug-stat-key">Hardcore</span></div>
-      ${c.hardcoreMode?`<div class="ls-debug-stat"><span class="ls-debug-stat-val">${(d._hcStaleCounter||0)} / ${c.hardcoreDecayInterval ?? 3}</span><span class="ls-debug-stat-key">Простой (до decay)</span></div>
-      <div class="ls-debug-stat"><span class="ls-debug-stat-val">${(d._hcBreakthroughCD||0)>0?(d._hcBreakthroughCD+' '+tr('сообщ.')):tr('готов')}</span><span class="ls-debug-stat-key">Прорыв</span></div>`:''}
-      ${(c.coldStartEnabled||d._coldStarted)?`<div class="ls-debug-stat"><span class="ls-debug-stat-val" style="${d._coldStarted?'color:#5b8fd6;':''}">${d._coldStarted?tr('активен'):tr('старт')+' '+(c.coldStartScore ?? -30)}</span><span class="ls-debug-stat-key">Холодный старт</span></div>`:''}
-      ${c.scarsEnabled?`<div class="ls-debug-stat"><span class="ls-debug-stat-val" style="${getActiveScars(d).length?'color:#d77d8f;':''}">${getActiveScars(d).length} ${tr('акт.')} / ${(d.scars||[]).length}</span><span class="ls-debug-stat-key">Шрамы</span></div>`:''}
-      ${(c.streakEnabled!==false)?`<div class="ls-debug-stat"><span class="ls-debug-stat-val" style="${(d._streakCount||0)>=(c.streakNeeded??3)?'color:#e8923a;':''}">${d._streakCount||0} / ${c.streakNeeded ?? 3}</span><span class="ls-debug-stat-key">Серия</span></div>`:''}
-      ${(c.momentumEnabled!==false&&(d._momentumTurns||0)>0)?`<div class="ls-debug-stat"><span class="ls-debug-stat-val" style="color:#9a7bd6;">${d._momentumDir>0?'↑':'↓'} ${d._momentumTurns} ${tr('ход.')}</span><span class="ls-debug-stat-key">Импульс</span></div>`:''}
-      ${c.routesEnabled?`<div class="ls-debug-stat"><span class="ls-debug-stat-val">${(()=>{const r=getCurrentRoute(d);return r?escHtml(r.name):'—';})()}</span><span class="ls-debug-stat-key">Маршрут</span></div>`:''}
-      ${(()=>{const rivals=(d.groupNpcs||[]).filter(n=>n.isRival&&n.name?.trim());return rivals.length?`<div class="ls-debug-stat"><span class="ls-debug-stat-val" style="color:#e0795a;">${rivals.map(n=>escHtml(n.name)+': '+(n.score??0)).join(', ')}</span><span class="ls-debug-stat-key">Соперник${rivals.length>1?'и':''}</span></div>`:'';})()}
-    </div>
-  </div>`;
-
-  let npcHTML = '';
-  if (c.groupMode && npcs.length) {
-    const rows = npcs.map(n => {
-      const nrt = RELATION_TYPES[n.relationType||'neutral'] || RELATION_TYPES.neutral;
-      return `<div class="ls-debug-npc-row">
-        <span class="ls-debug-npc-name">${escHtml(n.name)}${n.nameEn&&n.nameEn!==n.name?' <span style="opacity:.4;font-size:10px;">('+escHtml(n.nameEn)+')</span>':''}</span>
-        <span class="ls-debug-npc-rt" style="color:${nrt.color};">${escHtml(nrt.label)}</span>
-        <span class="ls-debug-npc-score" style="color:${n.score<0?'#4ec900':nrt.color};">${n.score}/${n.maxScore}</span>
-      </div>`;
-    }).join('');
-    npcHTML = `<div class="ls-debug-block"><div class="ls-debug-label"><i class="fa-solid fa-users"></i> ${tr('Окружение')} (${npcs.length} NPC)</div><div class="ls-debug-npc-state">${rows}</div></div>`;
-  } else if (c.groupMode) {
-    npcHTML = `<div class="ls-debug-block"><div class="ls-debug-label"><i class="fa-solid fa-users"></i> Окружение</div><div style="font-size:11px;opacity:.3;padding:4px;">Нет NPC в текущем чате</div></div>`;
-  }
-
-  const tagsHTML = `<div class="ls-debug-block">
-    <div class="ls-debug-label"><i class="fa-solid fa-tags"></i> Теги в ответах AI <button type="button" class="menu_button ls-debug-copy" id="ls-debug-copy-tags" title="Скопировать"><i class="fa-solid fa-copy"></i></button></div>
-    <pre id="ls-debug-tags-text" style="font-size:10px;line-height:1.8;padding:8px;background:rgba(0,0,0,.3);border-radius:5px;border:1px solid rgba(255,255,255,.06);overflow-x:auto;color:rgba(160,220,255,.85);">${escHtml(
-      (c.scoreReason!==false
-        ? '<!-- [LOVE_SCORE:X:причина] -->       — '+tr('обновить счёт + причина в лог')
-        : '<!-- [LOVE_SCORE:X] -->              — '+tr('обновить счёт главного героя'))+'\n'
-      +'<!-- [RELATION_TYPE:key] -->          — '+tr('установить тип отношений')+'\n'
-      +'<!-- [MILESTONE:threshold] -->        — '+tr('отметить романтическое событие выполненным')+'\n'
-      +(c.hardcoreMode?'<!-- [HC_BREAKTHROUGH:N] -->          — '+tr('редкий большой прыжок (hardcore, обходит кап)')+'\n':'')
-      +(c.scarsEnabled?'<!-- [SCAR:описание] -->              — '+tr('отметить глубокую обиду (шрам)')+'\n':'')
-      +(c.groupMode&&npcs.length?'\n=== '+tr('NPC Окружение')+' ===\n'+'<!-- [NPC_SCORE:EnName:X] -->         — '+tr('обновить счёт NPC (соперник: его рост давит на твой счёт)')+'\n'+'<!-- [NPC_TYPE:EnName:key] -->         — '+tr('установить тип отношений NPC')+'\n'+'\n'+tr('Доступные типы:')+' '+Object.keys(RELATION_TYPES).join(' | '):'')
-    )}</pre>
-  </div>`;
-
-  const promptHTML = `<div class="ls-debug-block">
-    <div class="ls-debug-label"><i class="fa-solid fa-code"></i> Текущий промпт-инжект <button type="button" class="menu_button ls-debug-copy" id="ls-debug-copy-prompt" title="Скопировать всё"><i class="fa-solid fa-copy"></i></button></div>
-    <textarea id="ls-debug-prompt" readonly>${escHtml(prompt)}</textarea>
-  </div>`;
-
-  ct.innerHTML = statHTML + npcHTML + tagsHTML + promptHTML;
-  document.getElementById('ls-debug-copy-prompt')?.addEventListener('click', () => { navigator.clipboard?.writeText(prompt).then(() => toast('success','Промпт скопирован')).catch(()=>{}); });
-  document.getElementById('ls-debug-copy-tags')?.addEventListener('click', () => {
-    const tagsEl = document.getElementById('ls-debug-tags-text');
-    navigator.clipboard?.writeText(tagsEl?.textContent||'').then(() => toast('success','Теги скопированы')).catch(()=>{});
-  });
-}
-
-// ─── Хранилище: ручной обзор и чистка записей по чатам ────────────────────────
 function fmtBytes(n) {
   if (n < 1024) return n + ' Б';
   return (n / 1024).toFixed(1) + ' КБ';
@@ -1384,9 +858,7 @@ export function renderStorage() {
     const rt = RELATION_TYPES[e.relationType] || RELATION_TYPES.neutral;
     const bits = [];
     if (e.logCount)    bits.push(e.logCount + ' в истории');
-    if (e.scarsCount)  bits.push(e.scarsCount + ' шрам' + (e.scarsCount===1?'':'ов'));
     if (e.npcCount)     bits.push(e.npcCount + ' NPC');
-    if (e.routesCount)  bits.push(e.routesCount + ' маршр.');
     const meta = e.pristine ? 'пустая, счёт не менялся' : (bits.join(' · ') || 'счёт менялся');
     return '<div class="ls-preset-row'+(e.pristine?' ls-preset-snap':'')+'">'
       +'<label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer;">'
@@ -1413,70 +885,18 @@ export function renderStorage() {
 // ─── Синхронизация UI ─────────────────────────────────────────────────────────
 export function syncUI() {
   const c = cfg(), d = loveData(), el = id => document.getElementById(id);
-  const auto = el('ls-auto-slowburn'); if (auto) auto.checked = c.autoSlowBurn === true;
-  const pace = el('ls-auto-pace'); if (pace) pace.value = c.autoSlowBurnPace || 'slow';
+  const pace=el('ls-auto-pace');if(pace)pace.value=c.autoSlowBurnPace||'slow';
   const cb = el('ls-enabled'); if (cb) cb.checked = c.isEnabled;
   const v  = el('ls-val');     if (v)  v.value = d.score;
   const m  = el('ls-max');     if (m)  m.value = d.maxScore;
-  const gr = el('ls-gradual'); if (gr) gr.checked = c.gradualProgression ?? true;
-  const hr = el('ls-hide-rules'); if (hr) hr.checked = c.hideRules || false;
-  const sco = el('ls-scale-compact'); if (sco) sco.checked = c.scaleCompact || false;
   const stt = el('ls-strip-tags'); if (stt) stt.checked = c.stripOldTags !== false;
-  const sr = el('ls-score-reason'); if (sr) sr.checked = c.scoreReason !== false;
-  const qs = el('ls-quiet-scoring'); if (qs) qs.checked = c.quietScoring !== false;
   const rst = el('ls-restore-stream-tag'); if (rst) rst.checked = c.restoreStreamTag !== false;
-  const it = el('ls-inject-tone'); if (it) it.value = c.injectTone || 'strict';
   const idp = el('ls-inject-depth'); if (idp) idp.value = c.injectDepth ?? 0;
   const irl = el('ls-inject-role'); if (irl) irl.value = c.injectRole || 'system';
-  const hc = el('ls-hardcore'); if (hc) hc.checked = c.hardcoreMode || false;
-  const hcBody = el('ls-hardcore-body'); if (hcBody) hcBody.style.display = c.hardcoreMode ? '' : 'none';
-  const hcCap = el('ls-hc-cap'); if (hcCap) hcCap.value = c.hardcorePositiveCap ?? 0.5;
-  const hcNeg = el('ls-hc-negmult'); if (hcNeg) hcNeg.value = c.hardcoreNegativeMult ?? 2.0;
-  const hcDecay = el('ls-hc-decay'); if (hcDecay) hcDecay.checked = c.hardcoreDecayEnabled ?? true;
-  const hcDecayBody = el('ls-hc-decay-body'); if (hcDecayBody) hcDecayBody.style.display = (c.hardcoreDecayEnabled ?? true) ? '' : 'none';
-  const hcStep = el('ls-hc-decay-step'); if (hcStep) hcStep.value = c.hardcoreDecayPerStep ?? 0.3;
-  const hcInt = el('ls-hc-decay-int'); if (hcInt) hcInt.value = c.hardcoreDecayInterval ?? 3;
-  const hcBt = el('ls-hc-bt-cd'); if (hcBt) hcBt.value = c.hardcoreBreakthroughCD ?? 10;
-  const cs = el('ls-coldstart'); if (cs) cs.checked = c.coldStartEnabled || false;
-  const csBody = el('ls-coldstart-body'); if (csBody) csBody.style.display = c.coldStartEnabled ? '' : 'none';
-  const csScore = el('ls-cs-score'); if (csScore) csScore.value = c.coldStartScore ?? -30;
-  const se = el('ls-scars-enabled'); if (se) se.checked = c.scarsEnabled || false;
-  const seBody = el('ls-scars-settings-body'); if (seBody) seBody.style.display = c.scarsEnabled ? '' : 'none';
-  const sThr = el('ls-scar-threshold'); if (sThr) sThr.value = c.scarThreshold ?? 10;
-  const sHeal = el('ls-scar-heal'); if (sHeal) sHeal.value = c.scarHealMargin ?? 30;
-
-  const stkE = el('ls-streak-enabled'); if (stkE) stkE.checked = c.streakEnabled !== false;
-  const stkB = el('ls-streak-body'); if (stkB) stkB.style.display = (c.streakEnabled !== false) ? '' : 'none';
-  const stkN = el('ls-streak-needed'); if (stkN) stkN.value = c.streakNeeded ?? 3;
-  const stkM = el('ls-streak-mult'); if (stkM) stkM.value = c.streakMult ?? 1.5;
-  const momE = el('ls-momentum-enabled'); if (momE) momE.checked = c.momentumEnabled !== false;
-  const momB = el('ls-momentum-body'); if (momB) momB.style.display = (c.momentumEnabled !== false) ? '' : 'none';
-  const momT = el('ls-momentum-threshold'); if (momT) momT.value = c.momentumThreshold ?? 8;
-  const momU = el('ls-momentum-turns'); if (momU) momU.value = c.momentumTurns ?? 2;
-  const rtE = el('ls-routes-enabled'); if (rtE) rtE.checked = c.routesEnabled || false;
-  const rtC = el('ls-routes-container'); if (rtC) rtC.style.display = c.routesEnabled ? '' : 'none';
   const sz = el('ls-size'), lb = el('ls-size-label'); if (sz) { sz.value = c.widgetSize||64; if(lb) lb.textContent=(c.widgetSize||64)+'px'; }
-  const rRu = el('ls-lang-ru'), rEn = el('ls-lang-en'), lang = c.genLang||'ru';
-  if (rRu) rRu.checked = lang === 'ru'; if (rEn) rEn.checked = lang === 'en';
-  const nt = el('ls-gen-notes'); if (nt && document.activeElement !== nt) nt.value = c.genUserNotes||'';
-  const sc = c.genScope || defaultSettings.genScope;
-  const scMap = {'ls-scope-changes':'changes','ls-scope-pos-ranges':'positiveRanges','ls-scope-neg-ranges':'negativeRanges','ls-scope-milestones':'milestones','ls-scope-max':'suggestedMax'};
-  Object.entries(scMap).forEach(([id,key]) => { const e=el(id); if(e) e.checked=sc[key]??true; });
-  const _rtd = d.relationType || 'neutral';
-  document.querySelectorAll('.ls-rel-type-btn').forEach(b => b.classList.toggle('ls-rt-active', b.dataset.rt === _rtd));
-  const _rtlbl = el('ls-rt-label'); if (_rtlbl) _rtlbl.textContent = RELATION_TYPES[_rtd]?.label || '';
   syncLookControls();
-  const asEn = el('ls-autosuggest-enabled');  if (asEn)  asEn.checked = c.autoSuggestEnabled || false;
-  const asInt = el('ls-autosuggest-interval'); if (asInt) asInt.value = c.autoSuggestInterval || 20;
-  const asProg = el('ls-autosuggest-progress');
-  if (asProg) {
-    if (c.autoSuggestEnabled) {
-      const _cnt = c._autoSuggestMsgCounter||0, _intv = c.autoSuggestInterval||20;
-      asProg.textContent = _cnt > 0 ? ('Прогресс: '+_cnt+' / '+_intv+' сообщений') : 'Счётчик сброшен — жду следующих сообщений';
-    } else { asProg.textContent = ''; }
-  }
   updateCharPreview(getCurrentCharacterCard());
-  renderChanges(); renderInterps(); renderMilestones(); renderScoreLog(); renderScars(); renderSparkline(); renderRoutes(); renderPresets();
+  renderScoreLog();renderSparkline();
   renderHeaderDash();
   const native=getNativeGroup(),groupBody=el('ls-group-body'),groupToggle=el('ls-group-toggle-row'),groupNote=el('ls-native-group-note');
   if(groupBody)groupBody.style.display=native||c.groupMode?'':'none';
@@ -1562,12 +982,7 @@ function bindPanelControls(root){
 export function bindMainEvents() {
   bindPanelControls(document.getElementById('ls-panel-inner'));
   bindAutoView();
-  if (!window._lsResetBound) { window._lsResetBound = true; document.addEventListener('ls-data-reset', () => { refreshWidget(); syncUI(); renderScoreLog(); renderMilestones(); renderStorage(); }); }
-  $('#ls-auto-slowburn').off('change').on('change', function() {
-    cfg().autoSlowBurn=this.checked; saveSettingsDebounced(); updatePromptInjection();
-    toast('info', this.checked ? 'Автоматический слоубёрн включён. Нужен профиль AI; группы используют прежний режим.' : 'Ручной режим включён');
-    autoviewSync();
-  });
+  if (!window._lsResetBound) { window._lsResetBound = true; document.addEventListener('ls-data-reset', () => { refreshWidget(); syncUI(); renderScoreLog(); renderStorage(); }); }
   $('#ls-auto-pace').off('change').on('change', function() { cfg().autoSlowBurnPace=this.value; saveSettingsDebounced(); updatePromptInjection(); });
 
   $('#ls-enabled').off('change').on('change', function() {
@@ -1577,7 +992,7 @@ export function bindMainEvents() {
   $('#ls-val').off('change').on('change', function() {
     const d=loveData(),prev=d.score; d.score=roundScore(Math.max(MIN_SCORE,Math.min(parseFloat(this.value)||0,d.maxScore)));
     const delta=roundScore(d.score-prev); if(delta!==0){addToLog(d,delta,'вручную',true);reanchorSnapshots(d,{score:delta});renderScoreLog();}
-    saveSettingsDebounced(); updatePromptInjection(); refreshWidget(); renderInterps(); renderMilestones();
+    saveSettingsDebounced(); updatePromptInjection(); refreshWidget(); autoviewSync();
   });
   $('#ls-max').off('change').on('change', function() {
     const d=loveData(),c=cfg(); d.maxScore=Math.max(1,parseInt(this.value)||100); c.maxScore=d.maxScore;
@@ -1590,126 +1005,16 @@ export function bindMainEvents() {
     if(delta!==0){ addToLog(d,delta,'вручную',true); reanchorSnapshots(d,{score:delta}); }
     saveSettingsDebounced(); pulseWidget(); syncUI(); updatePromptInjection();
   });
-  $('#ls-gradual').off('change').on('change', function() { cfg().gradualProgression=this.checked; saveSettingsDebounced(); updatePromptInjection(); });
-  $('#ls-hide-rules').off('change').on('change', function() { cfg().hideRules=this.checked; saveSettingsDebounced(); updatePromptInjection(); toast('info', this.checked?'🎭 Правила скрыты от бота — только поведение и счёт':'Правила снова видны боту'); });
   $('#ls-strip-tags').off('change').on('change', function() { cfg().stripOldTags=this.checked; saveSettingsDebounced(); toast('info', this.checked?'Старые теги вырезаются из промпта':'Старые теги снова уходят модели'); });
   $(document).off('change','#ls-keep-tags').on('change','#ls-keep-tags', function(){cfg().keepTagMsgs=Math.max(0,parseInt(this.value)||0);saveSettingsDebounced();});
-  $('#ls-scale-compact').off('change').on('change', function() { cfg().scaleCompact=this.checked; saveSettingsDebounced(); updatePromptInjection(); toast('info', this.checked?'Шкала сжата — боту шлём только соседние диапазоны':'Шкала снова целиком в инжекте'); });
-  $('#ls-score-reason').off('change').on('change', function() { cfg().scoreReason=this.checked; saveSettingsDebounced(); updatePromptInjection(); toast('info', this.checked?'📝 AI будет писать причину к счёту в лог':'Обоснование в логе выключено'); });
-  $('#ls-quiet-scoring').off('change').on('change', function() { cfg().quietScoring=this.checked; saveSettingsDebounced(); updatePromptInjection(); toast('info', this.checked?'🤫 Подсчёт спрятан от размышлений модели':'Подсчёт снова открыт для размышлений'); });
   $('#ls-restore-stream-tag').off('change').on('change', function() { cfg().restoreStreamTag=this.checked; saveSettingsDebounced(); });
-  $('#ls-inject-tone').off('change').on('change', function() { cfg().injectTone=this.value; saveSettingsDebounced(); updatePromptInjection(); });
   $('#ls-inject-role').off('change').on('change', function() { cfg().injectRole=this.value; saveSettingsDebounced(); updatePromptInjection(); });
   $('#ls-inject-depth').off('input change').on('input change', function() {
     const v = Math.max(0, Math.min(8, parseInt(this.value, 10) || 0));
     cfg().injectDepth = v; this.value = v;
     saveSettingsDebounced(); updatePromptInjection();
   });
-  $('#ls-hardcore').off('change').on('change', function() {
-    cfg().hardcoreMode=this.checked;
-    const b=document.getElementById('ls-hardcore-body'); if(b) b.style.display=this.checked?'':'none';
-    saveSettingsDebounced(); updatePromptInjection(); refreshWidget();
-    toast(this.checked?'warning':'info', this.checked?'☠️ Hardcore включён — набирать очки будет тяжело':'Hardcore выключен');
-  });
-  $('#ls-hc-cap').off('change').on('change', function(){ cfg().hardcorePositiveCap=Math.max(0.1, parseFloat(this.value)||0.5); saveSettingsDebounced(); updatePromptInjection(); });
-  $('#ls-hc-negmult').off('change').on('change', function(){ cfg().hardcoreNegativeMult=Math.max(1, parseFloat(this.value)||2); saveSettingsDebounced(); updatePromptInjection(); });
-  $('#ls-hc-decay').off('change').on('change', function(){ cfg().hardcoreDecayEnabled=this.checked; const b=document.getElementById('ls-hc-decay-body'); if(b) b.style.display=this.checked?'':'none'; saveSettingsDebounced(); updatePromptInjection(); });
-  $('#ls-hc-decay-step').off('change').on('change', function(){ cfg().hardcoreDecayPerStep=Math.max(0.1, parseFloat(this.value)||0.3); saveSettingsDebounced(); });
-  $('#ls-hc-decay-int').off('change').on('change', function(){ cfg().hardcoreDecayInterval=Math.max(1, parseInt(this.value)||3); saveSettingsDebounced(); });
-  $('#ls-hc-bt-cd').off('change').on('change', function(){ cfg().hardcoreBreakthroughCD=Math.max(0, parseInt(this.value)||10); saveSettingsDebounced(); });
-  $('#ls-coldstart').off('change').on('change', function() {
-    cfg().coldStartEnabled=this.checked;
-    const b=document.getElementById('ls-coldstart-body'); if(b) b.style.display=this.checked?'':'none';
-    saveSettingsDebounced();
-    toast('info', this.checked?'❄️ Холодный старт включён — новые чаты начнутся в минусе':'Холодный старт выключен');
-  });
-  $('#ls-cs-score').off('change').on('change', function(){ cfg().coldStartScore=Math.max(MIN_SCORE, Math.min(0, parseInt(this.value)||-30)); saveSettingsDebounced(); });
-  $('#ls-cs-apply').off('click').on('click', () => {
-    const d=loveData(), c=cfg(), prev=d.score;
-    const target=Math.max(MIN_SCORE, Math.min(0, c.coldStartScore ?? -30));
-    d.score=target; d._coldStarted=true;
-    const delta=roundScore(d.score-prev);
-    if(delta!==0){ addToLog(d,delta,'❄ холодный старт',true); reanchorSnapshots(d,{score:delta,set:{_coldStarted:true}}); }
-    const crossed=(prev>=0&&d.score<0)||(prev<0&&d.score>=0);
-    saveSettingsDebounced(); updatePromptInjection(); syncUI();
-    if(crossed) flipWidget(); else pulseWidget();
-    toast('info', 'Текущий чат сброшен в холодный старт ('+target+')');
-  });
-  $('#ls-scars-enabled').off('change').on('change', function() {
-    cfg().scarsEnabled=this.checked;
-    const b=document.getElementById('ls-scars-settings-body'); if(b) b.style.display=this.checked?'':'none';
-    saveSettingsDebounced(); updatePromptInjection(); renderScars();
-    toast('info', this.checked?'🩹 Шрамы включены — крупные обиды запоминаются':'Шрамы выключены');
-  });
-  $('#ls-scar-threshold').off('change').on('change', function(){ cfg().scarThreshold=Math.max(1, parseInt(this.value)||10); saveSettingsDebounced(); });
-  $('#ls-scar-heal').off('change').on('change', function(){ cfg().scarHealMargin=Math.max(0, parseInt(this.value)||0); saveSettingsDebounced(); updatePromptInjection(); });
-  $('#ls-scar-add-btn').off('click').on('click', () => {
-    const inp=document.getElementById('ls-scar-add-input'), t=(inp?.value||'').trim();
-    if(!t){ toast('warning','Опиши обиду'); return; }
-    addScar(loveData(), t, 0, true); if(inp) inp.value='';
-    saveSettingsDebounced(); updatePromptInjection(); renderScars(); toast('info','🩹 Шрам записан');
-  });
-  $('#ls-scar-add-input').off('keydown').on('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); $('#ls-scar-add-btn').click(); } });
-  $('#ls-streak-enabled').off('change').on('change', function(){ cfg().streakEnabled=this.checked; const b=document.getElementById('ls-streak-body'); if(b) b.style.display=this.checked?'':'none'; saveSettingsDebounced(); });
-  $('#ls-streak-needed').off('change').on('change', function(){ cfg().streakNeeded=Math.max(2, parseInt(this.value)||3); saveSettingsDebounced(); });
-  $('#ls-streak-mult').off('change').on('change', function(){ cfg().streakMult=Math.max(1, parseFloat(this.value)||1.5); saveSettingsDebounced(); });
-  $('#ls-momentum-enabled').off('change').on('change', function(){ cfg().momentumEnabled=this.checked; const b=document.getElementById('ls-momentum-body'); if(b) b.style.display=this.checked?'':'none'; saveSettingsDebounced(); updatePromptInjection(); });
-  $('#ls-momentum-threshold').off('change').on('change', function(){ cfg().momentumThreshold=Math.max(1, parseInt(this.value)||8); saveSettingsDebounced(); });
-  $('#ls-momentum-turns').off('change').on('change', function(){ cfg().momentumTurns=Math.max(1, parseInt(this.value)||2); saveSettingsDebounced(); });
-  $('#ls-routes-enabled').off('change').on('change', function(){ cfg().routesEnabled=this.checked; const b=document.getElementById('ls-routes-container'); if(b) b.style.display=this.checked?'':'none'; saveSettingsDebounced(); updatePromptInjection(); renderRoutes(); renderChanges(); toast('info', this.checked?'🛤 Маршруты включены':'Маршруты выключены'); });
   $(document).off('click','#ls-log-clear').on('click','#ls-log-clear', () => { const d=loveData(); d.scoreLog=[]; reanchorSnapshots(d,{clearLog:true}); saveSettingsDebounced(); renderScoreLog(); });
-  $(document).off('click','.ls-rel-type-btn').on('click','.ls-rel-type-btn', function() {
-    const k=this.dataset.rt, t=RELATION_TYPES[k], info=document.getElementById('ls-type-info');
-    if(!info||!t) return;
-    if(info.dataset.showing===k){info.style.display='none';info.dataset.showing='';return;}
-    info.dataset.showing=k;
-    const isActive=loveData().relationType===k;
-    info.innerHTML=`<span style="color:${t.color};font-weight:600;"><i class="fa-solid ${t.icon||'fa-heart'}" style="margin-right:6px;"></i>${escHtml(t.label)}</span> — <span style="opacity:.7;">${escHtml(t.desc)}</span>`
-      +(isActive?'<div style="font-size:10px;opacity:.4;margin-top:4px;">Текущий тип</div>'
-        :`<button type="button" class="menu_button" style="margin-top:6px;width:100%;font-size:11px;" id="ls-set-rt" data-rt="${k}"><i class="fa-solid fa-check" style="margin-right:4px;"></i>Применить</button>`);
-    info.style.display='block';
-    document.getElementById('ls-set-rt')?.addEventListener('click', function() {
-      const d=loveData(), wasHostile=d.relationType==='hostile';
-      d.relationType=this.dataset.rt;
-      reanchorSnapshots(d,{relationType:this.dataset.rt});
-      saveSettingsDebounced(); updatePromptInjection();
-      const isHostile=this.dataset.rt==='hostile';
-      if(wasHostile!==isHostile) flipWidget(); else pulseWidget();
-      syncUI(); toast('success','Тип: '+RELATION_TYPES[this.dataset.rt]?.label);
-    });
-  });
-  // Кастомный селектор типа отношений (open/close + выбор)
-  $(document).off('click.lsrt','.ls-rt-trigger').on('click.lsrt','.ls-rt-trigger', function(e){
-    e.preventDefault(); e.stopPropagation();
-    const sel=this.closest('.ls-rt-select'), open=sel.classList.contains('ls-rt-open');
-    document.querySelectorAll('.ls-rt-select.ls-rt-open').forEach(s=>{ if(s!==sel) s.classList.remove('ls-rt-open'); });
-    if(!open){
-      // открыть вверх, если снизу мало места (попап скроллится и обрезает меню)
-      const r=this.getBoundingClientRect();
-      const menuH=Math.min(288, (sel.querySelectorAll('.ls-rt-opt').length)*30+8);
-      const sc=sel.closest('.popup-content, .ls-fallback-modal');
-      const bottomLimit=sc?sc.getBoundingClientRect().bottom:window.innerHeight;
-      sel.classList.toggle('ls-rt-up', (bottomLimit-r.bottom)<menuH+10 && (r.top-(sc?sc.getBoundingClientRect().top:0))>menuH);
-    }
-    sel.classList.toggle('ls-rt-open', !open);
-  });
-  $(document).off('click.lsrt','.ls-rt-opt').on('click.lsrt','.ls-rt-opt', function(e){
-    e.preventDefault(); e.stopPropagation();
-    const sel=this.closest('.ls-rt-select'), val=this.dataset.val||'';
-    const input=sel.querySelector('.ls-rt-value');
-    sel.classList.remove('ls-rt-open');
-    if(!input || input.value===val) return;
-    input.value=val;
-    const t=val?RELATION_TYPES[val]:null, col=t?t.color:'#9a9a9a';
-    sel.style.setProperty('--rt-col', col);
-    sel.querySelector('.ls-rt-trigger .ls-rt-ic').innerHTML = t?`<i class="fa-solid ${t.icon}"></i>`:'<i class="fa-solid fa-shuffle"></i>';
-    sel.querySelector('.ls-rt-trigger .ls-rt-name').textContent = t?t.label:'— авто (по чату) —';
-    sel.querySelectorAll('.ls-rt-opt').forEach(o=>o.classList.toggle('ls-rt-sel', (o.dataset.val||'')===val));
-    $(input).trigger('change');
-  });
-  $(document).off('click.lsrtclose').on('click.lsrtclose', function(){
-    document.querySelectorAll('.ls-rt-select.ls-rt-open').forEach(s=>s.classList.remove('ls-rt-open'));
-  });
   // AI events
   $(document).off('change','#ls-gen-profile-select').on('change','#ls-gen-profile-select', function(){cfg().genProfileId=this.value;saveSettingsDebounced();autoviewSync();});
   $(document).off('click','#ls-refresh-profiles').on('click','#ls-refresh-profiles', function(){
@@ -1719,19 +1024,6 @@ export function bindMainEvents() {
     list.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name+(p.model?' · '+p.model:'');if(p.id===cur)o.selected=true;sel.appendChild(o);});
     toast(list.length?'success':'warning', list.length?('Профилей: '+list.length):'Профили не найдены — создай их в Connection Manager');
   });
-  $(document).off('input','#ls-gen-notes').on('input','#ls-gen-notes', function(){cfg().genUserNotes=this.value;saveSettingsDebounced();});
-  $(document).off('change','input[name=ls-lang]').on('change','input[name=ls-lang]', function(){cfg().genLang=this.value;saveSettingsDebounced();});
-  const scMap={'#ls-scope-changes':'changes','#ls-scope-pos-ranges':'positiveRanges','#ls-scope-neg-ranges':'negativeRanges','#ls-scope-milestones':'milestones','#ls-scope-max':'suggestedMax'};
-  Object.entries(scMap).forEach(([sel,key]) => {
-    $(document).off('change',sel).on('change',sel, function() { if(!cfg().genScope) cfg().genScope={...defaultSettings.genScope}; cfg().genScope[key]=this.checked; saveSettingsDebounced(); });
-  });
-  $(document).off('click','#ls-gen-btn').on('click','#ls-gen-btn', () => onGenerateClick(syncUI));
-  $(document).off('click','#ls-gen-events-btn').on('click','#ls-gen-events-btn', () => onGenerateEventsClick(syncUI));
-  $(document).off('click','#ls-gen-routes-btn').on('click','#ls-gen-routes-btn', () => onGenerateRoutesClick(syncUI));
-  $(document).off('change','#ls-gen-msg-count').on('change','#ls-gen-msg-count', function(){cfg().chatAnalysisMsgCount=parseInt(this.value)||0;saveSettingsDebounced();});
-  $(document).off('change','#ls-milestone-min-msgs').on('change','#ls-milestone-min-msgs', function(){cfg().milestoneMinMsgs=Math.max(0,parseInt(this.value)||0);saveSettingsDebounced();updatePromptInjection();});
-  $(document).off('click','#ls-analyze-btn').on('click','#ls-analyze-btn', () => onAnalyzeClick(syncUI, renderScoreLog, renderMilestones));
-  $(document).off('change','#ls-gen-use-card').on('change','#ls-gen-use-card', function(){ cfg().genUseCard=this.checked; saveSettingsDebounced(); _syncSourceCards(); toast('info', this.checked?'Карточка включена':'Карточка отключена'); });
   $(document).off('click','#ls-src-lb-label').on('click','#ls-src-lb-label', function(ev){
     ev.preventDefault();
     const panel=document.getElementById('ls-gen-lb-panel'); if(!panel) return;
@@ -1744,26 +1036,6 @@ export function bindMainEvents() {
     if(panel) panel.style.display='none'; if(lbLbl) lbLbl.classList.remove('ls-source-card-open');
   });
   $(document).off('click','#ls-gen-lb-refresh').on('click','#ls-gen-lb-refresh', function(){renderGenLorebookPicker();toast('info','Список обновлён');});
-  $(document).off('change','#ls-autosuggest-enabled').on('change','#ls-autosuggest-enabled', function(){
-    cfg().autoSuggestEnabled=this.checked; cfg()._autoSuggestMsgCounter=0; saveSettingsDebounced();
-    toast('info', this.checked?'Авто-регенерация включена':'Авто-регенерация выключена');
-  });
-  $(document).off('change','#ls-autosuggest-interval').on('change','#ls-autosuggest-interval', function(){cfg().autoSuggestInterval=Math.max(5,parseInt(this.value)||20);saveSettingsDebounced();});
-  $(document).off('click','#ls-autosuggest-now').on('click','#ls-autosuggest-now', () => {
-    const btn=document.getElementById('ls-autosuggest-now');
-    if(btn){btn.disabled=true;btn.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i>';}
-    autoRegenAll(syncUI).finally(()=>{if(btn){btn.disabled=false;btn.innerHTML='<i class="fa-solid fa-rotate"></i>';}});
-  });
-  // Пресеты
-  $(document).off('click','#ls-charprofile-save').on('click','#ls-charprofile-save', () => { saveCharProfile(); renderPresets(); });
-  $(document).off('click','#ls-charprofile-apply').on('click','#ls-charprofile-apply', () => { if (applyCharProfileToCurrentChat()) { syncUI(); updatePromptInjection(); } renderPresets(); });
-  $(document).off('click','#ls-charprofile-del').on('click','#ls-charprofile-del', () => { deleteCharProfile(); renderPresets(); });
-  $(document).off('click','#ls-preset-save').on('click','#ls-preset-save', () => { const inp=document.getElementById('ls-preset-name-input'); savePreset(inp?.value||''); if(inp) inp.value=''; renderPresets(); });
-  $(document).off('click','#ls-preset-import-file-btn').on('click','#ls-preset-import-file-btn', () => { document.getElementById('ls-preset-file-input')?.click(); });
-  $(document).off('change','#ls-preset-file-input').on('change','#ls-preset-file-input', function() {
-    const file=this.files?.[0]; if(!file) return;
-    const reader=new FileReader(); reader.onload=e=>{ importPresetFromJSON(e.target.result); this.value=''; renderPresets(); }; reader.readAsText(file,'utf-8');
-  });
   // Окружение NPC
   $(document).off('change','#ls-group-enabled').on('change','#ls-group-enabled', function(){
     cfg().groupMode=this.checked; saveSettingsDebounced(); updatePromptInjection();

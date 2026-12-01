@@ -1,5 +1,5 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, RELATION_TYPES, escHtml, getActiveInterp, fmtScore, getTrend } from './config.js';
+import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend } from './config.js';
 import { tr as i18nTr } from './i18n.js';
 import { autoStage, autoStageOn } from './autostage.js';
 
@@ -95,7 +95,7 @@ export const HEART_P = 'M50,85 C50,85 8,58 8,32 C8,16 20,6 34,6 C43,6 49,11 50,1
 
 export function buildTipHTML(rt) {
   const rtInfo   = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
-  const interp   = getActiveInterp();
+  const interp   = null;
   const descText = interp?.description?.trim() || '';
   return '<div id="ls-status-tip">'
     + '<div class="ls-tip-type" style="color:' + rtInfo.color + ';">' + escHtml(i18nTr(rtInfo.label)) + '</div>'
@@ -138,7 +138,7 @@ export function buildBlurHeart(score, max, rt='neutral') {
   const sz     = cfg().widgetSize || 64;
   const blur   = Math.max(3, Math.min(7, Math.round(sz * 0.06)));
   const tr     = shouldFlip ? ` transform="rotate(180,50,46)"` : '';
-  const interp = getActiveInterp();
+  const interp = null;
   const descText = interp?.description?.trim() || '';
   return `<div class="ls-heart-wrap">
     <div class="ls-heart-blur" style="filter:blur(${blur}px)">
@@ -174,14 +174,6 @@ export function updateWidgetGlow(rt, isNeg) {
   if(themed){[r,g,b]=_h2r(themed);}
   else if (isNeg) { [r,g,b] = [60,220,60]; }
   else { [r,g,b] = _h2r((RELATION_TYPES[rt] || RELATION_TYPES.neutral).color); }
-  // Hardcore: тепло проявляется только с ростом счёта — внизу холодная сталь
-  if (c.hardcoreMode && !isNeg) {
-    const ratio = Math.max(0, Math.min(1, (d.score || 0) / (d.maxScore || 100)));
-    const steel = [120, 130, 150];
-    r = Math.round(steel[0] + (r - steel[0]) * ratio);
-    g = Math.round(steel[1] + (g - steel[1]) * ratio);
-    b = Math.round(steel[2] + (b - steel[2]) * ratio);
-  }
   document.documentElement.style.setProperty('--ls-glow',       `drop-shadow(0 4px 14px rgba(${r},${g},${b},.3))`);
   document.documentElement.style.setProperty('--ls-hover-glow', `drop-shadow(0 6px 22px rgba(${r},${g},${b},.55))`);
 }

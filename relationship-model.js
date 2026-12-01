@@ -84,7 +84,7 @@ export function negativeBand(score,cold=false){
  if(cold)return 'Холодный старт';
  return score<=-75?'Глубокий конфликт':score<=-40?'Сильный конфликт':'Напряжение';
 }
-export function initialColdStart(d){return !!d._coldStarted&&!d._autoBaseline&&!(d.scoreLog||[]).some(e=>!String(e.reason||'').includes('холодный старт'));}
+export function initialColdStart(){return false;}
 export function relationshipGuidance(d,record){
  const spec=effectiveRelationship(d,record),guide=BASE_GUIDES[spec.type]||EXTRA_RELATION_TYPES[spec.type]?.genGuide||'';
  const states=spec.states.map(s=>s.id==='custom'?s.name+': '+s.description:RELATION_STATES[s.id].label+': '+RELATION_STATES[s.id].guide).join('; ');

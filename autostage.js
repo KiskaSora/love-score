@@ -14,7 +14,7 @@ export function autoStage(score, max) {
   const i = r < 0 ? 0 : r < 0.10 ? 1 : r < 0.25 ? 2 : r < 0.45 ? 3 : r < 0.65 ? 4 : r < 0.85 ? 5 : 6;
   return AUTO_STAGES[i];
 }
-export function autoStageOn(c) { return c?.autoSlowBurn === true && !c?.groupMode; }
+export function autoStageOn(c) { return !c?.groupMode; }
 // Куда ставить очки, когда уровень отношений выбирают вручную: середина стадии (для «Напряжения» — небольшой минус).
 const MID = [-0.1, 0.05, 0.175, 0.35, 0.55, 0.75, 0.92];
 export function stagePoint(i, max) { const m = Math.max(1, Number(max) || 100); return Math.round(m * MID[i] * 10) / 10; }
