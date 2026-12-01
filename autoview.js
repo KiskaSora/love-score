@@ -154,7 +154,7 @@ function renderAutoCard() {
   document.querySelectorAll('#ls-score-seg button').forEach(b=>{b.classList.toggle('on',b.dataset.v===(tagsMode?'tags':'review'));b.disabled=group&&b.dataset.v==='review';});
   const sv = $id('ls-simple-view'); if (sv) sv.checked = !!c.simpleView;
   const bl = $id('ls-auto-blocked');
-  if(bl)bl.innerHTML=group?'<div class="ls-hint">В этом чате очки начисляются за каждый ответ. Эмоции героев пересматриваются отдельно в Обзоре.</div>':!c.isEnabled?'<div class="ls-hint">Love Score выключен.</div>':'';
+  if(bl)bl.innerHTML=group?'<div class="ls-hint">В группах пока доступны только очки за каждый ответ. AI-пересмотр меняет эмоции и память, но не очки. Настрой автоанализ в Обзоре.</div>':!c.isEnabled?'<div class="ls-hint">Love Score выключен.</div>':'';
   const pf = $id('ls-auto-prefill'); if (pf) pf.checked = c.autoPrefill === true;
   const nt = $id('ls-auto-nothink'); if (nt) nt.checked = c.autoNoThink === true;
   const fs = $id('ls-auto-figspaces'); if (fs) fs.checked = c.autoFigureSpaces === true;
