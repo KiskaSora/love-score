@@ -460,7 +460,7 @@ export function settingsPanelHTML() {
         <i class="ls-mod-ic fa-solid ${icon}"></i>
         <div class="ls-mod-txt"><div class="ls-mod-name">${name}</div><div class="ls-mod-desc">${desc}</div></div>
         <span class="ls-switch"></span>
-      </label>${body}
+      </label>${body?`<button type="button" class="ls-mod-expand" aria-expanded="false"><i class="fa-solid fa-sliders"></i><span>Параметры</span><i class="fa-solid fa-chevron-down ls-mod-chevron"></i></button>${body}`:'' }
     </div>`;
 
   const hardcoreBody = `<div id="ls-hardcore-body" class="ls-mod-body" style="${c.hardcoreMode?'':'display:none;'}">
@@ -583,7 +583,7 @@ export function settingsPanelHTML() {
 
     <div class="ls-hide-auto">
     <div class="ls-section-title" style="margin-top:0;">Игровые модификаторы</div>
-    <div class="ls-hint">Нажми на карточку, чтобы включить режим и раскрыть его настройки.</div>
+    <div class="ls-hint">Нажми на карточку, чтобы включить режим. На телефоне параметры открываются отдельно.</div>
     <div class="ls-mod-grid">
       ${modCard('ls-gradual','#7dd6c0','fa-gauge-high','SlowBurn','±2 макс за ответ — медленное сближение', (c.gradualProgression ?? true))}
       ${modCard('ls-hardcore','#ff5577','fa-skull','Hardcore','Сложно набрать, штрафы усилены', c.hardcoreMode, hardcoreBody)}
@@ -832,16 +832,19 @@ export function settingsPanelHTML() {
         </div>
         <div class="ls-dash-spark" id="ls-dash-spark"></div>
       </div>
-      <div class="ls-nav">
-        <div class="ls-nav-tab active" data-tab="overview"><i class="fa-solid fa-chart-simple"></i><span>Обзор</span></div>
-        <div class="ls-nav-tab" data-tab="modes"><i class="fa-solid fa-sliders"></i><span>Режимы</span></div>
-        <div class="ls-nav-tab ls-show-auto" data-tab="profile"><i class="fa-solid fa-id-card"></i><span>Профиль</span></div>
-        <div class="ls-nav-tab" data-tab="rules"><i class="fa-solid fa-scroll"></i><span>Правила</span></div>
-        <div class="ls-nav-tab" data-tab="ai"><i class="fa-solid fa-wand-magic-sparkles"></i><span>AI</span></div>
-        <div class="ls-nav-tab" data-tab="group"><i class="fa-solid fa-users"></i><span>Окружение</span></div>
-        <div class="ls-nav-tab" data-tab="presets"><i class="fa-solid fa-floppy-disk"></i><span>Пресеты</span></div>
-        <div class="ls-nav-tab" data-tab="debug"><i class="fa-solid fa-bug"></i><span>Отладка</span></div>
-        <div class="ls-nav-tab" data-tab="storage"><i class="fa-solid fa-database"></i><span>Хранилище</span></div>
+      <div class="ls-nav" aria-label="Love Score">
+        <div class="ls-nav-tab active" data-tab="overview" role="button" tabindex="0"><i class="fa-solid fa-chart-simple"></i><span>Обзор</span></div>
+        <div class="ls-nav-tab" data-tab="modes" role="button" tabindex="0"><i class="fa-solid fa-sliders"></i><span>Режимы</span></div>
+        <div class="ls-nav-tab" data-tab="group" role="button" tabindex="0"><i class="fa-solid fa-users"></i><span>Окружение</span></div>
+        <button type="button" class="ls-nav-more" aria-expanded="false" aria-controls="ls-nav-extra"><i class="fa-solid fa-ellipsis"></i><span>Ещё</span></button>
+        <div class="ls-nav-extra" id="ls-nav-extra">
+          <div class="ls-nav-tab ls-show-auto" data-tab="profile" role="button" tabindex="0"><i class="fa-solid fa-id-card"></i><span>Профиль</span></div>
+          <div class="ls-nav-tab" data-tab="rules" role="button" tabindex="0"><i class="fa-solid fa-scroll"></i><span>Правила</span></div>
+          <div class="ls-nav-tab" data-tab="ai" role="button" tabindex="0"><i class="fa-solid fa-wand-magic-sparkles"></i><span>AI</span></div>
+          <div class="ls-nav-tab" data-tab="presets" role="button" tabindex="0"><i class="fa-solid fa-floppy-disk"></i><span>Пресеты</span></div>
+          <div class="ls-nav-tab" data-tab="debug" role="button" tabindex="0"><i class="fa-solid fa-bug"></i><span>Отладка</span></div>
+          <div class="ls-nav-tab" data-tab="storage" role="button" tabindex="0"><i class="fa-solid fa-database"></i><span>Хранилище</span></div>
+        </div>
       </div>
       <div class="ls-tab-pane active" data-pane="overview">${overviewContent}</div>
       <div class="ls-tab-pane" data-pane="modes">${modesContent}</div>
@@ -1659,11 +1662,32 @@ export function bindMainEvents() {
     saveGroupNpcs(); renderGroupNpcs();
   });
   $(document).off('click','#ls-npc-scan-chat').on('click','#ls-npc-scan-chat', function(){ scanChatForNpcs(); });
+  // Mobile overflow navigation and independent modifier disclosure.
+  $(document).off('click','.ls-nav-more').on('click','.ls-nav-more', function(){
+    const nav=this.closest('.ls-nav'); if(!nav) return;
+    const open=nav.classList.toggle('ls-menu-open');
+    this.setAttribute('aria-expanded',String(open));
+  });
+  $(document).off('keydown','.ls-nav-tab').on('keydown','.ls-nav-tab',function(e){
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();this.click();}
+  });
+  $(document).off('click','.ls-mod-expand').on('click','.ls-mod-expand',function(){
+    const card=this.closest('.ls-mod-card'); if(!card)return;
+    const open=card.classList.toggle('ls-mod-expanded');
+    this.setAttribute('aria-expanded',String(open));
+  });
   // Переключение вкладок
   $(document).off('click','.ls-nav-tab').on('click','.ls-nav-tab', function(){
     const tab=this.dataset.tab, root=this.closest('.ls-panel-inner'); if(!root) return;
     root.querySelectorAll('.ls-nav-tab').forEach(t=>t.classList.toggle('active', t===this));
     root.querySelectorAll('.ls-tab-pane').forEach(p=>p.classList.toggle('active', p.dataset.pane===tab));
+    const nav=root.querySelector('.ls-nav'),more=nav?.querySelector('.ls-nav-more');
+    nav?.classList.remove('ls-menu-open');
+    if(more){more.setAttribute('aria-expanded','false');more.classList.toggle('active',!!this.closest('.ls-nav-extra'));}
+    if(window.innerWidth<=560){
+      const scroller=root.closest('.popup-content')||root.closest('.ls-fallback-overlay');
+      if(scroller)scroller.scrollTop=0;
+    }
     if(tab==='group' && cfg().groupMode) setTimeout(()=>renderGroupNpcs(),40);
     if(tab==='debug') setTimeout(renderDebug,60);
     if(tab==='storage') setTimeout(renderStorage,60);

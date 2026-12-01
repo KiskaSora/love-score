@@ -249,7 +249,9 @@ function renderOverview() {
   if (focused?.id === 'ls-start-note' || (focused?.matches?.('input,textarea') && (focused.id?.startsWith('ls-history-') || focused.id?.startsWith('ls-relation-')))) return;
   const c = cfg(), profiles = getConnectionProfiles(), curIdx = AUTO_STAGES.indexOf(st);
   const popts = '<option value="">— выбрать —</option>' + profiles.map(p => `<option value="${escHtml(p.id)}"${p.id === c.genProfileId ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
-  const setup = `<div class="ls-setup">
+  const oldSetup=host.querySelector('#ls-overview-setup');
+  const setupOpen=oldSetup?oldSetup.open:(window.innerWidth>560||!c.genProfileId);
+  const setup = `<details id="ls-overview-setup" class="ls-setup ls-overview-setup"${setupOpen?' open':''}><summary>${ico('fa-sliders')} Настройка отношений и AI</summary><div class="ls-overview-setup-body">
     <div class="ls-setup-row"><label for="ls-ov-profile">${ico('fa-plug')} AI-профиль</label>${profiles.length ? `<select id="ls-ov-profile" class="ls-num-input">${popts}</select>` : '<small class="ls-warn">Профилей подключения нет</small>'}</div>
     <div class="ls-setup-t">${ico('fa-ruler-horizontal')} Порог (максимум очков): ${escHtml(String(d.maxScore))}</div>
     <div class="ls-actions" style="margin:6px 0"><button type="button" class="menu_button" data-ls-act="max-ai"${_busy.max ? ' disabled' : ''}>${ico(_busy.max ? 'fa-circle-notch fa-spin' : 'fa-wand-magic-sparkles')} Определить с помощью AI</button></div>
@@ -257,7 +259,7 @@ function renderOverview() {
     <details class="ls-adv"><summary>Ручная настройка шкалы очков</summary><div class="ls-hint">Условные стадии меняют только число. Они не определяют чувства и готовность к близости.</div>
     <div class="ls-hint" style="margin:2px 0 6px">Текущий прогресс: ${escHtml(String(d.score))} из ${escHtml(String(d.maxScore))}. Выбор кнопки ниже вручную изменит очки.</div>
     <div class="ls-stages">${AUTO_STAGES.map((s, i) => `<button type="button" class="ls-stagebtn${i === curIdx ? ' on' : ''}" style="--c:${s.color}" data-ls-act="set-stage" data-i="${i}">${ico(s.icon)}<span>${s.label}</span></button>`).join('')}</div>
-    </details><textarea id="ls-start-note" class="text_pole" rows="2" maxlength="400" placeholder="Как сейчас между вами, своими словами (по желанию). Пригодится, пока у расширения нет своей памяти.">${escHtml(d._autoStartNote || '')}</textarea></div>`;
+    </details><textarea id="ls-start-note" class="text_pole" rows="2" maxlength="400" placeholder="Как сейчас между вами, своими словами (по желанию). Пригодится, пока у расширения нет своей памяти.">${escHtml(d._autoStartNote || '')}</textarea></div></details>`;
   host.innerHTML = setup + relationshipSettingsHTML() + historyImportHTML() + `<div class="ls-now">
     ${relationshipOverviewHTML()}
     ${retryBlock(d)}
@@ -679,6 +681,62 @@ const AUTO_CSS = `
  }
  dialog:has(.ls-panel-inner) .popup-controls,.ls-mobile-shell .popup-controls{flex:0 0 auto!important;margin-top:6px}
 }
+/* beta.13: four primary destinations, one overflow menu, no duplicated controls. */
+.ls-nav-more,.ls-mod-expand{display:none}
+.ls-nav-extra{display:contents}
+.ls-overview-setup>summary{cursor:pointer;font-weight:600;list-style-position:inside}
+.ls-overview-setup-body{padding-top:10px}
+@media(min-width:561px){
+ .ls-nav-tab[data-tab="overview"]{order:0}.ls-nav-tab[data-tab="modes"]{order:1}
+ .ls-nav-tab[data-tab="profile"]{order:2}.ls-nav-tab[data-tab="rules"]{order:3}
+ .ls-nav-tab[data-tab="ai"]{order:4}.ls-nav-tab[data-tab="group"]{order:5}
+ .ls-nav-tab[data-tab="presets"]{order:6}.ls-nav-tab[data-tab="debug"]{order:7}.ls-nav-tab[data-tab="storage"]{order:8}
+}
+@media(max-width:560px){
+ .ls-panel-inner{--ls-mobile-ink:var(--SmartThemeBodyColor,#eee);--ls-mobile-accent:var(--SmartThemeQuoteColor,#ff4466);--ls-mobile-bg:var(--SmartThemeBlurTintColor,#1e1e22);gap:8px!important;min-width:0}
+ .ls-panel-inner .ls-nav{order:0!important;position:sticky!important;top:0!important;bottom:auto!important;display:flex!important;flex-wrap:wrap;align-items:stretch;gap:3px!important;padding:4px!important;margin:0 0 4px!important;overflow:visible!important;border:1px solid color-mix(in srgb,var(--ls-mobile-ink) 16%,transparent);border-radius:11px;background:var(--ls-mobile-bg)!important;backdrop-filter:blur(16px);z-index:10}
+ .ls-panel-inner .ls-nav>.ls-nav-tab,.ls-panel-inner .ls-nav-more{box-sizing:border-box;display:flex;flex:1 1 0;min-width:0!important;width:auto!important;min-height:44px!important;flex-direction:column;justify-content:center;align-items:center;gap:3px;padding:5px 2px!important;font:inherit;font-size:10px!important;line-height:1.2;color:var(--ls-mobile-ink);opacity:.8;background:transparent;border:0!important;border-radius:8px;text-align:center;white-space:normal;cursor:pointer}
+ .ls-panel-inner .ls-nav>.ls-nav-tab i,.ls-panel-inner .ls-nav-more i{font-size:16px}
+ .ls-panel-inner .ls-nav-tab span,.ls-panel-inner .ls-nav-more span{display:block!important;max-width:100%;overflow-wrap:anywhere}
+ .ls-panel-inner .ls-nav .active,.ls-panel-inner .ls-nav-more[aria-expanded="true"]{opacity:1;color:var(--ls-mobile-ink);background:color-mix(in srgb,var(--ls-mobile-accent) 22%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ls-mobile-accent) 45%,transparent)}
+ .ls-panel-inner .ls-nav-extra{display:none;flex:0 0 100%;min-width:0;gap:3px;border-top:1px solid color-mix(in srgb,var(--ls-mobile-ink) 14%,transparent);padding-top:4px}
+ .ls-panel-inner .ls-nav.ls-menu-open .ls-nav-extra{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ls-panel-inner .ls-nav-extra .ls-nav-tab{box-sizing:border-box;min-width:0!important;width:auto!important;min-height:42px!important;flex-direction:row;align-items:center;justify-content:flex-start;gap:7px;padding:7px 8px!important;font-size:12px;line-height:1.2;white-space:normal;color:var(--ls-mobile-ink);border:0!important;border-radius:8px}
+ .ls-panel-inner .ls-nav-extra .ls-nav-tab i{font-size:14px;flex:none}
+ .ls-panel-inner .ls-dash{padding:9px 11px;gap:10px;background:color-mix(in srgb,var(--ls-mobile-ink) 5%,transparent)}
+ .ls-panel-inner .ls-dash-heart{width:44px;height:40px}
+ .ls-panel-inner .ls-dash-title{font-size:14px;margin-bottom:3px}
+ .ls-panel-inner .ls-dash-chip{font-size:11px;padding:2px 7px;max-width:100%}
+ .ls-panel-inner .ls-tab-pane{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .ls-panel-inner .ls-hint{opacity:.82;font-size:12px;line-height:1.4}
+ .ls-panel-inner .ls-row{gap:6px;min-width:0}
+ .ls-panel-inner .ls-row>input.ls-num-input[type="number"]{width:auto!important;min-width:48px!important;max-width:94px!important;flex:0 1 74px;min-height:38px!important}
+ .ls-panel-inner .ls-row>input[type="range"]{min-width:60px;max-width:100%}
+ .ls-panel-inner .ls-row>select,.ls-panel-inner .ls-row>input.ls-api-field{min-width:0;max-width:100%}
+ .ls-panel-inner .ls-rel-type-row{flex-wrap:wrap;gap:6px}
+ .ls-panel-inner .ls-rel-type-btn{width:32px;height:32px}
+ .ls-panel-inner .ls-mod-grid{column-count:1}
+ .ls-panel-inner .ls-mod-card{margin-bottom:6px}
+ .ls-panel-inner .ls-mod-head{padding:9px 10px;gap:8px;align-items:center}
+ .ls-panel-inner .ls-mod-desc{opacity:.75;font-size:11px}
+ .ls-panel-inner .ls-mod-expand{display:none;align-items:center;gap:7px;min-height:40px;width:calc(100% - 20px);margin:0 10px 6px;padding:5px 8px;box-sizing:border-box;font:inherit;font-size:12px;color:var(--ls-mobile-ink);background:transparent;border:1px solid color-mix(in srgb,var(--ls-mobile-ink) 16%,transparent);border-radius:8px;cursor:pointer}
+ .ls-panel-inner .ls-mod-card:has(>.ls-mod-toggle:checked)>.ls-mod-expand{display:flex}
+ .ls-panel-inner .ls-mod-chevron{margin-left:auto;font-size:10px}
+ .ls-panel-inner .ls-mod-expanded .ls-mod-chevron{transform:rotate(180deg)}
+ .ls-panel-inner .ls-mod-card:not(.ls-mod-expanded)>.ls-mod-body{display:none!important}
+ .ls-panel-inner .ls-mod-body{margin:0 10px 9px;padding-top:7px}
+ .ls-panel-inner .ls-pbox,.ls-panel-inner .ls-setup,.ls-panel-inner .ls-now{padding:9px 10px;margin-bottom:7px}
+ .ls-panel-inner .ls-actions{display:flex!important;flex-flow:row wrap!important;align-items:stretch!important;gap:5px!important;margin:7px 0}
+ .ls-panel-inner .ls-actions>.menu_button{flex:1 1 105px!important;width:auto!important;min-height:40px!important;padding:6px 8px!important;font-size:12px!important;white-space:normal!important;line-height:1.25}
+ .ls-panel-inner .ls-history-actions>[data-ls-act="history-ai"],.ls-panel-inner .ls-history-actions>[data-ls-act="history-apply"]{flex:1 0 100%!important}
+ .ls-panel-inner .ls-history-actions>[data-ls-act="history-dismiss"]{background:transparent;border-color:transparent}
+ .ls-panel-inner .ls-history-actions .ls-history-cost{display:block;font-size:11px;opacity:.8}
+ .ls-panel-inner .ls-history-actions>[data-ls-act="history-ai"]{flex-wrap:wrap;column-gap:5px}
+ .ls-panel-inner .ls-setup-row{flex-wrap:wrap;gap:5px!important;margin-bottom:7px}
+ .ls-panel-inner .ls-setup-row label{white-space:normal}
+ .ls-panel-inner .ls-setup-row select,.ls-panel-inner .ls-setup-row input{min-width:0!important;max-width:100%!important}
+}
+
 `;
 export function injectAutoStyles() {
   if ($id('ls-autoview-styles')) return;
