@@ -177,7 +177,7 @@ export function widgetRelationshipView(d=loveData(),group=getNativeGroup(),chat=
   }
   if(!npc){for(const m of members){npc=findNativeNpc(npcs,members,m.name,m.avatar);if(npc)break;}}
   if(!npc)return {data:{score:0,maxScore:Math.max(1,d.maxScore||100),relationType:'neutral',scoreLog:[]},label:'Группа',empty:true};
-  return {data:{...npc,scoreLog:(d.scoreLog||[]).filter(e=>String(e.npcId)===String(npc.id))},label:npc.name||'Персонаж'};
+  return {data:{...npc,scoreLog:(d.scoreLog||[]).filter(e=>String(e.npcId)===String(npc.id)).map(({npcId,...e})=>e)},label:npc.name||'Персонаж'};
 }
 export function updateWidgetGlow(rt, isNeg, d=widgetRelationshipView().data) {
   const c = cfg();
