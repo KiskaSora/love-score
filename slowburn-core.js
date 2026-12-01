@@ -330,6 +330,21 @@ export function initiativeCue(status,state={},scope='solo'){
   return '[Optional character initiative] '+scopeText+' If the current scene and personality allow, offer one small self-directed action: a question, practical help, invitation, callback to shared history, apology, small meaningful gift, playful remark or a respectful boundary. Friendship, family, rivalry and romance must stay appropriate to the established bond and age. '+(next?'Previously suggested possibility (not a command or an event): '+next+'. ':'')+' Skip if it would interrupt danger, conflict, grief, another active scene or the player’s choice. Never narrate the player’s response, force intimacy, manufacture jealousy, repeat a recent gesture, or award points for your own initiative.';
 }
 
+// Stable character tendencies, not a prescribed route or a new emotion meter.
+export const ATTACHMENT_FIELDS = Object.freeze(['bondStyle','earnsCloseness','showsCare','pullsAway']);
+export function attachmentProfile(value,previous={}){
+ const out={};
+ for(const k of ATTACHMENT_FIELDS){
+   const v=typeof value?.[k]==='string'?value[k].replace(/\s+/g,' ').trim().slice(0,160):'';
+   const old=typeof previous?.[k]==='string'?previous[k].trim().slice(0,160):'';
+   if(v||old)out[k]=v||old;
+ }
+ return out;
+}
+export function attachmentCue(value){
+ const p=attachmentProfile(value),labels={bondStyle:'Bond style',earnsCloseness:'Earns closeness',showsCare:'Shows care',pullsAway:'Pulls away'};
+ return ATTACHMENT_FIELDS.filter(k=>p[k]).map(k=>labels[k]+': '+p[k].slice(0,85)).join('; ');
+}
 export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[],options={}){
   const value=extractJson(raw);
   if(!Array.isArray(value?.characters))throw Error('Некорректный анализ персонажей');
@@ -356,6 +371,7 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[
       tension:short(item.tension,180)??prev.tension,
       emotionTags:diary.emotionTags??prev.emotionTags,
       whatChanged:diary.whatChanged,secretThought:diary.secretThought,
+      attachmentProfile:attachmentProfile(item.attachmentProfile,prev.attachmentProfile),
       heartMemories:mergeHeartMemories(prev,item.heartMemories,sources,options)};
     results.push({identity:groupDiaryIdentity(n),state});seen.add(id);
   }
@@ -368,7 +384,7 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[
 export function groupDiaryCue(state){
   if(!state)return '';
   const short=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'';
-  return [short(state.summary,160),emotionCue(state),state.allowed?'Established closeness: '+short(state.allowed,100):'',state.barrier?'Barrier: '+short(state.barrier,100):''].filter(Boolean).join(' ').slice(0,650)+(heartMemoryCue(state,220)?' '+heartMemoryCue(state,220):'');
+  return [short(state.summary,160),emotionCue(state),state.allowed?'Established closeness: '+short(state.allowed,100):'',state.barrier?'Barrier: '+short(state.barrier,100):''].filter(Boolean).join(' ').slice(0,650)+(heartMemoryCue(state,220)?' '+heartMemoryCue(state,220):'')+(attachmentCue(state.attachmentProfile)?' Character-specific development: '+attachmentCue(state.attachmentProfile):'');
 }
 
 export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
@@ -613,12 +629,12 @@ export function autoPrompt(score,maxScore,memory,pace,profile='',state={},rules=
  const short=(v,n)=>String(v||'').replace(/\s+/g,' ').trim().slice(0,n);
  // Prefer defenses over biography when condensing the cached guide. The full card
  // remains in the main prompt; the tracker need not resend it on every turn.
- const lines=String(profile).split(/\r?\n/), guide=['Boundaries','Obstacles','Initiatives'].map(k=>lines.find(l=>l.toLowerCase().startsWith(k.toLowerCase()+':'))||'').filter(Boolean).map(l=>short(l,110)).join(' ');
+ const lines=String(profile).split(/\r?\n/), guide=['Bond style','Earns closeness','Shows care','Pulls away','Boundaries','Earns trust','Obstacles','Initiatives','Premature closeness','Motives'].map(k=>lines.find(l=>l.trim().toLowerCase().startsWith(k.toLowerCase()+':'))||'').filter(Boolean).map(l=>short(l,90)).join(' ');
  return `[Silent relationship guidance; ${pace==='very_slow'?'very slow':pace==='balanced'?'gradual, moderate':pace==='free'?'free development; let actual mutual choices determine pace, never wait for a number':pace==='fast'?'natural, accelerated; do not delay mutual development for an arbitrary number of replies':'slow'}]
-Card and lived history govern personality; preserve established bonds. Trust, feelings and physical readiness differ. Counters never unlock consent.
+Card and lived history govern personality; preserve established bonds. Judge each event by this character's actual values, not generic romantic milestones; meaningful care may be practical, intellectual, quiet or verbal. Never force romance or reward repeated gestures automatically. Trust, feelings and physical readiness differ. Counters never unlock consent.
 ${state.relationshipCue||''}
 Score up always means improved regard, never deeper hate or fixation. A bond label never invents reciprocity.
-${short(guide||profile,330)}
+Character-specific development (tendencies, not obligations): ${short(guide||profile,850)}
 State: ${short(memory,320)||'Infer from card/history; do not presume reciprocation.'}
 Allowed now (authoritative over a conflicting summary): ${short(state.allowed,180)||'Only closeness already established in history; small in-character initiatives.'}
 Barrier: ${short(state.barrier,180)||'Do not skip the card’s defenses or treat attraction as trust.'}
