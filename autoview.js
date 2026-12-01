@@ -298,6 +298,13 @@ function statusHtml() {
 function renderAutoLog() {
   const host = $id('ls-auto-log'); if (!host) return;
   const chat = chatArr(), items = [];
+  const opened = new Set([...host.querySelectorAll('details.ls-reason-expand[open]')].map(e=>e.dataset.reasonKey));
+  const reasonHTML=(reason,key)=>{
+    const value=String(reason||'Модель не указала причину').trim()||'Модель не указала причину';
+    const safe=escHtml(value);
+    if(value.length<=80)return '<p class="ls-reason-full">'+safe+'</p>';
+    return '<details class="ls-reason-expand" data-reason-key="'+escHtml(key)+'"'+(opened.has(key)?' open':'')+'><summary><span class="ls-reason-preview">'+safe+'</span><span class="ls-reason-more">Подробнее</span><span class="ls-reason-less">Свернуть</span></summary><p class="ls-reason-full">'+safe+'</p></details>';
+  };
   for (let i = chat.length - 1; i >= 0 && items.length < 30; i--) {
     const m = chat[i]; if (!m || m.is_user || reviewedRecord(m)?.local) continue;
     const sw = m.swipe_id ?? 0, rec = m.extra?.lsAutoReviews?.[sw], ok = reviewedRecord(m);
@@ -307,17 +314,17 @@ function renderAutoLog() {
     const idx = `<span class="ls-badge n">№${i + 1}</span>`;
     if (kind === 'ok') {
       const dl = rec.delta, cls = rec.breakthrough ? 'big' : dl > 0 ? 'up' : dl < 0 ? 'dn' : 'z', sg = rec.scoreMode==='tags'||dl===0?'AI':(dl>0?'+':'')+dl;
-      items.push(`<div class="ls-alog"><span class="ls-d ${cls}">${escHtml(sg)}</span><div><p>${escHtml(rec.reason || '—')}${rec.breakthrough ? '<span class="ls-badge b">ПРОРЫВ</span>' : ''}${swTag}${idx}</p>${rec.breakthrough && rec.evidence ? `<q>«${escHtml(rec.evidence)}»</q>` : ''}</div></div>`);
+      items.push(`<div class="ls-alog"><span class="ls-d ${cls}">${escHtml(sg)}</span><div class="ls-alog-body">${reasonHTML(rec.reason,'review-'+i+'-'+sw)}<div class="ls-alog-meta">${rec.breakthrough ? '<span class="ls-badge b">ПРОРЫВ</span>' : ''}${swTag}${idx}</div>${rec.breakthrough && rec.evidence ? `<q>«${escHtml(rec.evidence)}»</q>` : ''}</div></div>`);
     } else if (kind === 'edit') {
-      items.push(`<div class="ls-alog"><span class="ls-d z">${ico('fa-pen')}</span><div><p>Текст правили${swTag}${idx}</p><small>Оценка к старому тексту не учитывается</small></div></div>`);
+      items.push(`<div class="ls-alog"><span class="ls-d z">${ico('fa-pen')}</span><div class="ls-alog-body"><p>Текст правили</p><div class="ls-alog-meta">${swTag}${idx}</div><small>Оценка к старому тексту не учитывается</small></div></div>`);
     } else {
       const why = i === chat.length - 1 && chatLoveData()._autoLast?.kind === 'reviews' && !chatLoveData()._autoLast.ok ? ' · ' + escHtml(chatLoveData()._autoLast.error || '') : '';
-      items.push(`<div class="ls-alog"><span class="ls-d z">${ico('fa-triangle-exclamation', 'color:#e8923a')}</span><div><p>Оценка не получена${swTag}${idx}</p><small>Очки не начислены, текст остался как есть${why}</small></div></div>`);
+      items.push(`<div class="ls-alog"><span class="ls-d z">${ico('fa-triangle-exclamation', 'color:#e8923a')}</span><div class="ls-alog-body"><p>Оценка не получена</p><div class="ls-alog-meta">${swTag}${idx}</div><small>Очки не начислены, текст остался как есть${why}</small></div></div>`);
     }
   }
-  const changes=(chatLoveData().scoreLog||[]).slice(0,30).map(e=>{
+  const changes=(chatLoveData().scoreLog||[]).slice(0,30).map((e,i)=>{
     const delta=Number(e.delta)||0,cls=delta>0?'up':delta<0?'dn':'z';
-    return `<div class="ls-alog"><span class="ls-d ${cls}">${escHtml((delta>0?'+':'')+String(delta))}</span><div><p>${escHtml(e.reason||'Изменение очков')}</p><small>${escHtml(e.date||'')}${e.manual?' · Вручную':''}</small></div></div>`;
+    return `<div class="ls-alog"><span class="ls-d ${cls}">${escHtml((delta>0?'+':'')+String(delta))}</span><div class="ls-alog-body">${e.npcName?'<div class="ls-alog-name">'+escHtml(e.npcName)+'</div>':''}${reasonHTML(e.reason,'score-'+String(e.date||'')+'-'+String(e.npcId||'')+'-'+i)}<div class="ls-alog-meta"><small>${escHtml(e.date||'')}${e.manual?' · Вручную':''}</small></div></div></div>`;
   });
   host.innerHTML = `<div class="ls-section-title">История оценок</div><div class="ls-log-heading">Очки</div>`
     + (changes.length?changes.join(''):'<div class="ls-hint">Пока нет изменений</div>')
@@ -707,7 +714,21 @@ const AUTO_CSS = `
 .ls-alog{display:flex;gap:10px;padding:9px 0;border-top:1px solid rgba(255,255,255,.06)}
 .ls-d{min-width:42px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;background:rgba(255,255,255,.08)}
 .ls-d.up{background:rgba(105,214,107,.15);color:#69d66b}.ls-d.dn{background:rgba(232,90,90,.15);color:#e85a5a}.ls-d.big{background:linear-gradient(135deg,#ff4466,#a855f7);color:#fff}
-.ls-alog p{margin:0;font-size:12.5px}.ls-alog small{opacity:.6;font-size:11px}
+.ls-alog{align-items:flex-start;min-width:0}
+.ls-alog-body{flex:1;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ls-alog p,.ls-alog .ls-reason-preview{margin:0;font-size:12.5px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
+.ls-alog .ls-reason-full{display:block;max-height:none;overflow:visible;text-overflow:clip}
+.ls-alog small{opacity:.65;font-size:11px}
+.ls-alog-name{font-weight:600;font-size:12px;margin-bottom:3px}
+.ls-alog-meta{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:5px}
+.ls-alog-meta .ls-badge{margin:0;white-space:nowrap;position:static}
+.ls-reason-expand{min-width:0}
+.ls-reason-expand>summary{display:block;cursor:pointer;list-style:none;padding:0}
+.ls-reason-expand>summary::-webkit-details-marker{display:none}
+.ls-reason-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ls-reason-more,.ls-reason-less{display:block;font-size:11px;color:var(--ls-blue,var(--SmartThemeBodyColor,#ccc));margin-top:3px}
+.ls-reason-less,.ls-reason-expand[open] .ls-reason-preview,.ls-reason-expand[open] .ls-reason-more{display:none}
+.ls-reason-expand[open] .ls-reason-less{display:block;margin-bottom:4px}
 .ls-badge{font-size:10px;padding:2px 7px;border-radius:10px;background:rgba(255,255,255,.1);margin-left:6px;font-weight:600}.ls-badge.b{background:rgba(168,85,247,.25);color:#d8b4fe}.ls-badge.n{opacity:.6}
 .ls-meter{margin:10px 0}.ls-meter .l{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px}.ls-meter .l span:last-child{opacity:.65}
 .ls-bar{height:8px;border-radius:8px;background:rgba(255,255,255,.1);overflow:hidden}.ls-bar span{display:block;height:100%;border-radius:8px}
