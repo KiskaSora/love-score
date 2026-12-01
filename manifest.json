@@ -1,12 +1,12 @@
 {
-    "display_name": "Love Score",
+    "display_name": "Love Score Classic",
     "loading_order": 10,
     "requires": [],
     "optional": [],
     "js": "index.js",
     "css": "",
     "author": "KiskaSora",
-    "version": "1.16.0",
+    "version": "1.16.1",
     "homePage": "https://github.com/KiskaSora/love-score",
     "auto_update": false
 }

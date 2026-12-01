@@ -18,7 +18,7 @@ function registerWandMenuItem() {
   item.className = 'list-group-item flex-container flexGap5 interactable ls-wand-item';
   item.tabIndex = 0;
   item.title = tr('Открыть Love Score');
-  item.innerHTML = '<i class="fa-solid fa-heart"></i><span>Love Score</span>';
+  item.innerHTML = '<i class="fa-solid fa-heart"></i><span>Love Score Classic</span>';
   item.addEventListener('click', () => { openLoveScorePanel(); });
   item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLoveScorePanel(); } });
   menu.appendChild(item);

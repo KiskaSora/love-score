@@ -668,6 +668,31 @@ export function saveGroupNpcs() {
   saveSettingsDebounced(); updatePromptInjection();
 }
 
+export function localAvatarCards(){
+  try{return (SillyTavern.getContext().characters||[]).filter(c=>c?.name&&c?.avatar&&c.avatar!=='none');}catch{return [];}
+}
+export function localCardImage(avatar){
+  const av=typeof avatar==='string'?avatar.trim():'';
+  return av&&av!=='none'?'/characters/'+encodeURIComponent(av):'';
+}
+export function npcAvatarSource(npc,cards=localAvatarCards()){
+  const custom=String(npc?.avatarUrl||'');
+  if(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(custom)||/^https?:\/\//i.test(custom)||/^\/characters\//.test(custom))return custom;
+  if(npc?.avatarCard&&cards.some(c=>c.avatar===npc.avatarCard))return localCardImage(npc.avatarCard);
+  if(npc?.avatar&&npc.avatar!=='none')return localCardImage(npc.avatar);
+  const norm=v=>String(v||'').trim().normalize('NFKC').toLowerCase();
+  const names=new Set([norm(npc?.name),norm(npc?.nameEn)].filter(Boolean));
+  const matches=[...new Set(cards.filter(c=>names.has(norm(c.name))).map(c=>c.avatar))];
+  return matches.length===1?localCardImage(matches[0]):'';
+}
+function renderNpcAvatarPicker(npc,host,query=''){
+  const q=query.trim().toLowerCase();
+  const cards=localAvatarCards().filter(c=>!q||c.name.toLowerCase().includes(q)||c.avatar.toLowerCase().includes(q));
+  const list=host.querySelector('.ls-avatar-results');if(!list)return;
+  list.innerHTML=cards.slice(0,60).map(c=>'<button type="button" class="ls-avatar-choice" data-nid="'+escHtml(npc.id)+'" data-avatar="'+escHtml(c.avatar)+'" title="'+escHtml(c.avatar)+'"><span class="ls-hero-avatar"><i class="fa-solid fa-user"></i><img loading="lazy" src="'+escHtml(localCardImage(c.avatar))+'" alt="" onerror="this.style.display=\'none\'"></span><span>'+escHtml(c.name)+'</span></button>').join('')||'<div class="ls-hint">Карточки не найдены</div>';
+  if(cards.length>60)list.insertAdjacentHTML('beforeend','<div class="ls-hint">Уточни имя в поиске</div>');
+}
+
 export function renderGroupNpcs() {
   const ct = document.getElementById('ls-group-list'); if (!ct) return;
   const npcs = groupNpcs();
@@ -676,9 +701,8 @@ export function renderGroupNpcs() {
     const rt = RELATION_TYPES[npc.relationType||'neutral'] || RELATION_TYPES.neutral;
     const [r,g,b] = _h2r(rt.color);
     const scoreColor = npc.score < 0 ? '#4ec900' : rt.color;
-    const avInner = npc.avatarUrl
-      ? `<img class="ls-npc-av-img" src="${escHtml(npc.avatarUrl)}" alt="" onerror="this.outerHTML='<div class=\\'ls-npc-av-ph\\'><i class=\\'fa-solid fa-user\\'></i></div>'">`
-      : `<div class="ls-npc-av-ph"><i class="fa-solid fa-user"></i></div>`;
+    const avatar=npcAvatarSource(npc);
+    const avInner=avatar?`<img class="ls-npc-av-img" src="${escHtml(avatar)}" alt="" onerror="this.style.display='none'">`:'<div class="ls-npc-av-ph"><i class="fa-solid fa-user"></i></div>';
     const rtBtns = Object.entries(RELATION_TYPES).map(([k,v]) => {
       return `<span class="ls-npc-rt-btn ls-rt-${k}${npc.relationType===k?' ls-rt-active':''}" data-nid="${npc.id}" data-rt="${k}" title="${v.label}" style="color:${v.color}"><i class="fa-solid ${v.icon||'fa-heart'}"></i></span>`;
     }).join('');
@@ -697,7 +721,7 @@ export function renderGroupNpcs() {
     }
     return `<div class="ls-npc-card" data-nid="${npc.id}" style="border-color:rgba(${r},${g},${b},.15);">
       <div class="ls-npc-top">
-        <div class="ls-npc-av-wrap ls-npc-av-click" data-nid="${npc.id}" title="Нажми чтобы сменить аватар" style="border-color:rgba(${r},${g},${b},.35);">
+        <div class="ls-npc-av-wrap ls-npc-av-click" data-nid="${npc.id}" title="Выбрать аватар из таверны" style="border-color:rgba(${r},${g},${b},.35);">
           ${avInner}<div class="ls-npc-av-overlay"><i class="fa-solid fa-camera"></i></div>
         </div>
         <div class="ls-npc-body">
@@ -721,6 +745,7 @@ export function renderGroupNpcs() {
         <button class="menu_button ls-npc-del-btn" data-nid="${npc.id}" title="Убрать из окружения"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="ls-npc-bar-wrap">${barHTML}</div>
+      <div class="ls-avatar-picker" hidden><div class="ls-avatar-picker-head"><input type="search" class="text_pole ls-avatar-search" placeholder="Поиск карточки…" aria-label="Поиск карточки"><button type="button" class="menu_button ls-avatar-close" title="Закрыть"><i class="fa-solid fa-xmark"></i></button></div><div class="ls-avatar-results"></div><div class="ls-actions"><button type="button" class="menu_button ls-avatar-auto" data-nid="${escHtml(npc.id)}">Авто</button><button type="button" class="menu_button ls-avatar-upload" data-nid="${escHtml(npc.id)}"><i class="fa-solid fa-upload"></i> Из файла</button></div></div>
       <div class="ls-npc-fields">
         ${npc.fromLorebook ? `<label class="ls-npc-lb-toggle" title="Описание уже есть в лорбуке — повторный инжект не нужен">
           <input type="checkbox" class="ls-npc-skip-desc" data-nid="${npc.id}" ${npc.skipDescInject?'checked':''}>
@@ -766,13 +791,29 @@ function bindGroupNpcEvents() {
   $(ct).off('click','.ls-npc-inc').on('click','.ls-npc-inc', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.min(n.score+1,n.maxScore); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-dec').on('click','.ls-npc-dec', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.max(n.score-1,MIN_SCORE); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-del-btn').on('click','.ls-npc-del-btn', function() { const d=chatLoveData(); d.groupNpcs=(d.groupNpcs||[]).filter(n=>n.id!==this.dataset.nid); save(); renderGroupNpcs(); });
-  $(ct).off('click','.ls-npc-av-click').on('click','.ls-npc-av-click', function() {
+  $(ct).off('click','.ls-npc-av-click').on('click','.ls-npc-av-click',function(){
+    const n=npc(this.dataset.nid),picker=this.closest('.ls-npc-card')?.querySelector('.ls-avatar-picker');if(!n||!picker)return;
+    const show=picker.hidden;
+    ct.querySelectorAll('.ls-avatar-picker').forEach(p=>p.hidden=true);
+    if(show){picker.hidden=false;const search=picker.querySelector('.ls-avatar-search');if(search)search.value='';renderNpcAvatarPicker(n,picker);}
+  });
+  $(ct).off('input','.ls-avatar-search').on('input','.ls-avatar-search',function(){
+    const card=this.closest('.ls-npc-card'),n=npc(card?.dataset.nid),picker=this.closest('.ls-avatar-picker');if(n&&picker)renderNpcAvatarPicker(n,picker,this.value);
+  });
+  $(ct).off('click','.ls-avatar-close').on('click','.ls-avatar-close',function(){this.closest('.ls-avatar-picker').hidden=true;});
+  $(ct).off('click','.ls-avatar-choice,.ls-avatar-auto').on('click','.ls-avatar-choice,.ls-avatar-auto',function(){
+    const n=npc(this.dataset.nid);if(!n)return;
+    const av=this.dataset.avatar;if(av&&!localAvatarCards().some(c=>c.avatar===av))return;
+    if(av)n.avatarCard=av;else delete n.avatarCard;
+    n.avatarUrl='';save();renderGroupNpcs();
+  });
+  $(ct).off('click','.ls-avatar-upload').on('click','.ls-avatar-upload', function() {
     const nid = this.dataset.nid;
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = () => {
       const file = inp.files?.[0]; if (!file) return;
       const reader = new FileReader();
-      reader.onload = e => { const n=groupNpcs().find(x=>x.id===nid); if(!n) return; n.avatarUrl=e.target.result; save(); renderGroupNpcs(); };
+      reader.onload = e => { const n=groupNpcs().find(x=>x.id===nid); if(!n) return; n.avatarUrl=e.target.result; delete n.avatarCard; save(); renderGroupNpcs(); };
       reader.readAsDataURL(file);
     };
     inp.click();
