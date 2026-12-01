@@ -334,12 +334,12 @@ export async function reviewGroupDiary(ids,{automatic=false,after=0,settings=nul
   groupDiaryPending.add(d);
   try{
     const {raw,entry}=await tracked(d,'reviews',{system:GROUP_DIARY_SYSTEM+memoryGuide(payload.heartMemoryEnabled)+(automatic?'\nAUTOMATIC incremental review: only update characters with concrete new interactions in messages with index > newEvidenceAfter. Earlier messages are context, not a fresh reason to raise or lower meters. Mere mentions, hidden score tags, or another character speaking about them are not sufficient. If uncertain, observed=false.':'') ,user:JSON.stringify(payload),label:automatic?'group-diary-auto':'group-diary',noRetry:automatic,prefill:'{"characters":',maxTokens:tokLimit('autoTokReview',Math.min(6500,1100*targets.length+500)),temperature:.2,includePreset:false});
-    const states=parsed(d,entry,()=>parseGroupDiary(raw,targets,previous,step,payload.messages,{after:automatic?after:0,enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d)}));
+    const states=parsed(d,entry,()=>parseGroupDiary(raw,targets,previous,step,payload.messages,{after:automatic?after:0,enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d),allowNoObservation:automatic}));
     const current=groupDiaryTargets(d).filter(n=>selected.has(String(n.id)));
     if(ticket!==epoch||getChatId()!==chatId||chatLoveData()!==d||!cfg().isEnabled||cfg().genProfileId!==profileId||(automatic&&(d._groupAuto!==settings||settings.enabled!==true))||SillyTavern.getContext().chat!==chat||chat.length!==before||groupDiaryKey(chat)!==contextKey||current.map(groupDiaryIdentity).join('\n')!==identity){
       throw Error('Чат или герои изменились. Анализ не сохранён');
     }
-    d._groupDiary=compactGroupDiary([...(Array.isArray(d._groupDiary)?d._groupDiary:[]),{before,contextKey,states,at:Date.now()}],chat,groupDiaryTargets(d));
+    if(states.length)d._groupDiary=compactGroupDiary([...(Array.isArray(d._groupDiary)?d._groupDiary:[]),{before,contextKey,states,at:Date.now()}],chat,groupDiaryTargets(d));
     return {updated:states.length,total:targets.length};
   }finally{groupDiaryPending.delete(d);emit('idle');}
 }
@@ -349,7 +349,8 @@ export async function reviewGroupDiary(ids,{automatic=false,after=0,settings=nul
 // on open. The only caller is the completed-message scoring path.
 export function getGroupAutoStatus(d=chatLoveData(),chat=SillyTavern.getContext().chat||[]){
   const s=d._groupAuto||{},schedule=groupAutoSchedule(chat,s);
-  return {...schedule,enabled:s.enabled===true,busy:isGroupDiaryBusy(d),last:s.last||null,hasProfile:!!cfg().genProfileId};
+  const busy=isGroupDiaryBusy(d),last=s.last?.status==='work'&&!busy?{...s.last,status:'interrupted'}:s.last||null;
+  return {...schedule,enabled:s.enabled===true,busy,last,hasProfile:!!cfg().genProfileId};
 }
 export function configureGroupAuto(d,chat,change={}){
   const old=d._groupAuto||{},enabled=change.enabled===undefined?old.enabled===true:change.enabled===true;

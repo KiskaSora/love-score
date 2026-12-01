@@ -317,7 +317,10 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[
       heartMemories:mergeHeartMemories(prev,item.heartMemories,sources,options)};
     results.push({identity:groupDiaryIdentity(n),state});seen.add(id);
   }
-  if(!results.length)throw Error('Нет подтверждённых оценок выбранных героев');
+  if(!results.length){
+    const declined=value.characters.length>0&&value.characters.every(item=>typeof item?.id==='string'&&allowed.has(item.id)&&counts.get(item.id)===1&&item.observed===false);
+    if(!options.allowNoObservation||!declined)throw Error('Нет подтверждённых оценок выбранных героев');
+  }
   return results;
 }
 export function groupDiaryCue(state){
@@ -606,4 +609,35 @@ export function classifyReply(raw) {
   if (a >= 0) return 'JSON оборван (нет закрывающей скобки)';
   if (/\b(i can(?:'|no)t|i cannot|i'm sorry|i am sorry|unable to|can't (?:assist|help|comply)|не могу|извин|не буду)/i.test(body)) return 'похоже на отказ модели';
   return 'нет JSON (обычный текст)';
+}
+
+
+export function runDiagnosticChecks(){
+ const out=[];
+ const test=(label,fn)=>{try{out.push({label,ok:fn()===true});}catch{out.push({label,ok:false});}};
+ const m=(mes,name='Kai',original_avatar='k.png')=>({mes,name,original_avatar});
+ const chat=Array.from({length:16},(_,i)=>m('A story event '+i+' with a meaningful gift'));
+ const a={id:'a',name:'Kai',avatar:'k.png',score:20},b={id:'b',name:'Kai',avatar:'b.png',score:30};
+ const e={index:1,kind:'gift',text:'Gift',quote:'with a meaningful gift'},state={heartMemories:[e]};
+ test('Тег вне размышлений',()=>parseScoreTag('<think><!-- [LOVE_SCORE:+9] --></think>Story <!-- [LOVE_SCORE:+0.2] -->')?.delta===.2);
+ test('Последний полный тег',()=>parseScoreTag('<!-- [LOVE_SCORE:+2] --> <!-- [LOVE_SCORE:0] -->')?.delta===0);
+ test('Ограничение темпа',()=>tagStep({text:'<!-- [LOVE_SCORE:+99] -->',pace:'slow',maxScore:100,bigCD:1}).delta===.5);
+ test('Обычный ход без тега',()=>tagStep({text:'Story'}).delta===0);
+ test('Интервал группы',()=>groupAutoSchedule(chat,{interval:15,floor:1}).due);
+ test('Защита от повторного запуска',()=>!groupAutoSchedule(chat,{interval:15,attempt:{before:16}}).due);
+ test('Авторы с одинаковым именем',()=>groupAutoCandidates(chat,[a,b],0,true).map(x=>x.id).join()==='a');
+ test('NPC: точное имя',()=>groupAutoCandidates([m('DrX Strange spoke')],[{id:'s',name:'Dr. Strange'}],0,false).length===0&&groupAutoCandidates([m('Dr. Strange spoke')],[{id:'s',name:'Dr. Strange'}],0,false).length===1);
+ test('Раздельные эмоции',()=>{const r=parseGroupDiary(JSON.stringify({characters:[{id:'a',observed:true,summary:'A',meters:{trust:8}},{id:'b',observed:true,summary:'B',meters:{trust:2}}]}),[a,b]);return r.length===2&&r[0].state.meters.trust===8&&r[1].state.meters.trust===2&&a.score===20&&b.score===30;});
+ test('Нет новых событий — нормальный результат',()=>parseGroupDiary('{"characters":[{"id":"a","observed":false}]}',[a],new Map(),.6,[],{allowNoObservation:true}).length===0);
+ test('Неизвестный ID отклоняется',()=>{try{parseGroupDiary('{"characters":[{"id":"wrong","observed":false}]}',[a],new Map(),.6,[],{allowNoObservation:true});return false;}catch{return true;}});
+ test('Свайп отменяет старое досье',()=>{const d={groupNpcs:[a],_groupDiary:[{before:16,contextKey:groupDiaryKey(chat),states:[{identity:groupDiaryIdentity(a),state}]}]};return groupDiaryStates(d,chat).size===1&&groupDiaryStates(d,[...chat.slice(0,-1),{...chat.at(-1),swipe_id:1}]).size===0;});
+ test('Цитата подтверждает событие',()=>mergeHeartMemories({},[e],[{index:1,text:chat[0].mes}]).length===1);
+ test('Выдуманная цитата отклоняется',()=>mergeHeartMemories({},[e],[{index:1,text:'Other'}]).length===0);
+ test('Отключение памяти',()=>{const d={_heartMemoryEnabled:false};return !heartMemoryCue(managedHeartState(d,chat,state,'solo',{forPrompt:true}))&&managedHeartMemories(d,chat,state).length===1&&mergeHeartMemories(state,[{...e,index:2}],[{index:2,text:chat[1].mes}],{enabled:false}).length===1;});
+ test('Закрепление и удаление',()=>{const d={};return changeHeartMemory(d,chat,state,'solo',1,'gift','pin')&&managedHeartMemories(d,chat,state)[0].pinned&&changeHeartMemory(d,chat,state,'solo',1,'gift','delete')&&managedHeartMemories(d,chat,state).length===0;});
+ test('Закрепление изолировано по героям',()=>{const d={},scope=heartMemoryScope(a);return changeHeartMemory(d,chat,state,scope,1,'gift','pin')&&!managedHeartMemories(d,chat,state,heartMemoryScope(b))[0].pinned;});
+ test('Инициатива выключена по умолчанию',()=>!initiativeStatus(chat,{}).due);
+ test('Случайный выбор стабилен',()=>{const s={enabled:true,seed:123,pace:'natural',start:0};return initiativeStatus(chat,s,15).due===initiativeStatus(chat.slice(0,15),s).due;});
+ test('Вероятность не является интервалом',()=>{const n=Array.from({length:1000},(_,i)=>initiativeRoll(123,i)).filter(x=>x<.15).length;return n>110&&n<190;});
+ return out;
 }

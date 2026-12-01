@@ -4,7 +4,7 @@ import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getChatId, getNativeGroup, toast, escHtml, RELATION_TYPES } from './config.js';
 import { getConnectionProfiles, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen, npcAvatarSource } from './ai.js';
 import { autoModeActive, forceAutoProfile, previewAutoReview, suggestMaxScore, getAutoReviewStatus, reviewGroupDiary, groupDiaryTargets, isGroupDiaryBusy, getGroupAutoStatus, configureGroupAuto } from './slowburn-observer.js';
-import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply, groupDiaryStates, GROUP_DIARY_LIMIT, initiativeStatus, configureInitiative, heartMemoryEnabled, heartMemoryScope, changeHeartMemory } from './slowburn-core.js';
+import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply, groupDiaryStates, GROUP_DIARY_LIMIT, initiativeStatus, configureInitiative, heartMemoryEnabled, heartMemoryScope, changeHeartMemory, managedHeartMemories, runDiagnosticChecks } from './slowburn-core.js';
 import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction, heartMemoryHTML } from './historyview.js';
 import { relationshipSettingsHTML, captureRelationshipInput, changeRelationshipSelection, handleRelationshipAction } from './relationshipview.js';
 import { autoStage, AUTO_STAGES, stagePoint } from './autostage.js';
@@ -65,11 +65,14 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.26';
+const EXT_VERSION = '1.17.0-beta.27';
+let diagnosticChecks=null;
+const renderFaults=new Set();
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
-    <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
-    <label class="checkbox_label"><input type="checkbox" id="ls-diag-head"><span>Записывать начало ответа модели (может содержать кусочки истории)</span></label>
+    <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. По умолчанию без текста истории, имён героев и подробностей ошибок провайдера. Дополнительные фрагменты могут содержать личные данные — проверь отчёт перед отправкой.</div>
+    <label class="checkbox_label"><input type="checkbox" id="ls-diag-head"><span>Включить подробности ошибок и начало ответа (может содержать личные данные)</span></label>
+    <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="diag-test">${ico('fa-list-check')} Самопроверка</button></div><div id="ls-diag-test-result" class="ls-hint" role="status">Проверки не запускались</div>
     <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="diag-copy">${ico('fa-copy')} Скопировать отчёт</button>
       <button type="button" class="menu_button" data-ls-act="diag-save">${ico('fa-download')} Скачать .txt</button>
       <button type="button" class="menu_button" data-ls-act="diag-clear">${ico('fa-broom')} Очистить журнал</button></div>
@@ -94,21 +97,29 @@ export function buildReport() {
     `Авто-режим действует в этом чате: ${yn(autoModeActive())}`, `Режим окружения: ${yn(c.groupMode)} · групповой чат: ${yn(getNativeGroup())}`,
     `Префилл: ${yn(c.autoPrefill)} · фигурные пробелы: ${yn(c.autoFigureSpaces)} · без размышлений: ${yn(c.autoNoThink)} · ожидание: ${c.autoTimeoutSec || 90} с`,
     `Простой вид: ${yn(c.simpleView)}`, '',
-    '— AI-профиль —', `Выбран: ${prof ? 'да' : 'нет'}${pr ? ` · API: ${pr.api || '?'} · модель: ${pr.model || '?'} · пресет: ${pr.preset || '—'}` : ''}`, '',
+    '— AI-профиль —', `Выбран: ${prof ? 'да' : 'нет'}${c.autoDiagReply&&pr ? ` · API: ${pr.api || '?'} · модель: ${pr.model || '?'} · пресет: ${pr.preset || '—'}` : ''}`, '',
     '— Чат —', `Сообщений: ${chat.length}`, `Очки: ${d.score} из ${d.maxScore} · стадия: ${autoStage(d.score, d.maxScore).label}`,
     `Профиль характера: ${d._autoProfile?.text ? `есть (${d._autoProfile.text.length} симв.${d._autoProfile.manual ? ', правка вручную' : ''})` : 'нет'} · стартовое описание: ${d._autoStartNote ? d._autoStartNote.length + ' симв.' : 'нет'} · сброс памяти на сообщении: ${d._autoFloor ?? '—'}`);
-  const ai = []; for (let i = chat.length - 1; i >= 0 && ai.length < 5; i--) if (chat[i] && !chat[i].is_user) ai.push(`  №${i + 1}, свайп ${(chat[i].swipe_id ?? 0) + 1}, ${(chat[i].mes || '').length} симв.: ${replyStatus(chat[i])}`);
+  const g=getNativeGroup(),targets=groupDiaryTargets(d),states=groupDiaryStates(d,chat,targets),gs=getGroupAutoStatus(d,chat),ins=initiativeStatus(chat,d._initiative);
+  const solo=relationshipState(d,chat).record,archives=(g||c.groupMode)?targets.map(n=>managedHeartMemories(d,chat,states.get(n.id),heartMemoryScope(n))):[managedHeartMemories(d,chat,solo)];
+  L.push('', '— Механики —', `Палитра: ${['pastel','dark','classic'].includes(c.appearancePalette)?c.appearancePalette:'pastel'} · сердце в чате: ${yn(c.widgetVisible!==false)} · в обзоре: ${yn(c.dashboardHeart!==false)} · свечение: ${yn(c.widgetGlow!==false)}`,
+    `Герои: ${targets.length} · действующие досье: ${states.size} · автоанализ: ${yn(gs.enabled)} · интервал: ${gs.interval} · осталось: ${gs.remaining} · занят: ${yn(gs.busy)}`,
+    `Последний групповой анализ: ${['ok','error','work','interrupted'].includes(gs.last?.status)?gs.last.status:'—'} · обновлено: ${Number(gs.last?.updated)||0}/${Number(gs.last?.total)||0}`,
+    `Память сердца: ${yn(heartMemoryEnabled(d))} · событий: ${archives.reduce((n,a)=>n+a.length,0)} · закреплено: ${archives.reduce((n,a)=>n+a.filter(e=>e.pinned).length,0)}`,
+    `Инициатива: ${yn(ins.enabled)} · шанс: ${ins.enabled?ins.chance:0}% · ходов: ${ins.count}`,`Ошибки перерисовки: ${renderFaults.size?[...renderFaults].join(', '):'нет за текущую сессию'}`,
+    `Самопроверка: ${diagnosticChecks?diagnosticChecks.filter(t=>t.ok).length+'/'+diagnosticChecks.length:'не запускалась'}`, ...(diagnosticChecks||[]).filter(t=>!t.ok).map(t=>'  FAIL: '+t.label),'');
+  const ai = []; for (let i = chat.length - 1; i >= 0 && ai.length < 5; i--) if (characterReply(chat[i])) ai.push(`  №${i + 1}, свайп ${(chat[i].swipe_id ?? 0) + 1}, ${(chat[i].mes || '').length} симв.: ${replyStatus(chat[i])}`);
   L.push('Последние ответы персонажа:', ...(ai.length ? ai : ['  нет']), '');
   const u = d._autoUsage, l = d._autoLast;
   L.push('— Расход (оценка по длине текста) —', u ? `Оценок: ${u.reviews} · профилей: ${u.profiles} · проб: ${u.previews} · ошибок: ${u.fails} · ≈${u.inTok + u.outTok} ток.` : 'Запросов не было',
-    l ? `Последний запрос: ${KIND[l.kind] || l.kind} · ${l.ok ? 'OK' : 'ОШИБКА: ' + (l.error || '')} · ${(l.ms / 1000).toFixed(1)} с` : '', '', '— Журнал запросов (старые сверху) —');
+    l ? `Последний запрос: ${KIND[l.kind] || l.kind} · ${l.ok ? 'OK' : 'ОШИБКА'+(c.autoDiagReply?': '+(l.error||''):'')} · ${(l.ms / 1000).toFixed(1)} с` : '', '', '— Журнал запросов (старые сверху) —');
   const log = (c._autoDiag || []).slice(-30);
   if (!log.length) L.push('пусто');
   for (const e of log) {
     L.push(`${new Date(e.t).toLocaleTimeString('ru')} ${KIND[e.kind] || e.kind} · ${e.ok ? 'OK' : 'ОШИБКА'}${e.ms ? ` · ${(e.ms / 1000).toFixed(1)} с` : ''}${e.inTok != null ? ` · ≈${e.inTok}→${e.outTok} ток.` : ''}${e.reply ? ` · ответ: ${e.reply}` : ''}`
       + `\n    режим: префилл ${yn(e.mode?.prefill)}, фиг. пробелы ${yn(e.mode?.figspaces)}, без размышлений ${yn(e.mode?.nothink)}`
       + (e.call ? ` · ушло: префилл ${yn(e.call.prefill)}, effort ${yn(e.call.effort)}, повторов ${e.call.retries ?? 0}` : '')
-      + (e.error ? `\n    ошибка: ${e.error}` : '') + (e.note ? `\n    ${e.note}` : '') + (e.head ? `\n    начало ответа: ${e.head}` : ''));
+      + (c.autoDiagReply&&e.error ? `\n    ошибка: ${e.error}` : '') + (c.autoDiagReply&&e.note ? `\n    ${e.note}` : '') + (c.autoDiagReply&&e.head ? `\n    начало ответа: ${e.head}` : ''));
   }
   return redact(L.join('\n'));
 }
@@ -119,6 +130,7 @@ async function copyText(t) {
 function renderDiag() {
   const ta = $id('ls-diag-text'); if (ta) ta.value = buildReport();
   const h = $id('ls-diag-head'); if (h) h.checked = cfg().autoDiagReply === true;
+  const result=$id('ls-diag-test-result');if(result&&diagnosticChecks){result.textContent='Самопроверка: '+diagnosticChecks.filter(t=>t.ok).length+'/'+diagnosticChecks.length+' · '+(diagnosticChecks.every(t=>t.ok)?'успешно':'есть ошибки');}
 }
 export function autoProfilePaneHTML() { return '<div id="ls-profile-pane"></div>'; }
 
@@ -448,7 +460,7 @@ function renderOverviewHeroes(){
   };
   const part=(title,v)=>v?`<div class="ls-diary-part"><small>${title}</small><div class="ls-pre">${escHtml(v)}</div></div>`:'';
   host.innerHTML=`<section class="ls-dossier ls-hero-list"><div class="ls-dossier-heading"><span class="ls-dossier-icon">${ico('fa-users')}</span><h3>Персонажи</h3><span class="ls-hero-count">${npcs.length}</span></div>
-    <div class="ls-group-auto-head"><button type="button" class="ls-look-toggle" data-ls-act="group-auto-toggle" role="switch" aria-checked="${gs.enabled}"${gs.busy?' disabled':''}>${ico('fa-wand-magic-sparkles')}<span>Автоанализ группы</span><span class="ls-look-track" aria-hidden="true"><i></i></span></button><div class="ls-group-auto-state">${escHtml(autoLabel)}${gs.enabled&&last?.status==='ok'?' · Обновлено: '+last.updated+'/'+last.total:gs.enabled&&last?.status==='error'?' · Последний анализ не завершён':''}</div>
+    <div class="ls-group-auto-head"><button type="button" class="ls-look-toggle" data-ls-act="group-auto-toggle" role="switch" aria-checked="${gs.enabled}"${gs.busy?' disabled':''}>${ico('fa-wand-magic-sparkles')}<span>Автоанализ группы</span><span class="ls-look-track" aria-hidden="true"><i></i></span></button><div class="ls-group-auto-state">${escHtml(autoLabel)}${gs.enabled&&last?.status==='ok'?' · Обновлено: '+last.updated+'/'+last.total:gs.enabled&&['error','interrupted'].includes(last?.status)?' · Последний анализ не завершён':''}</div>
     <details class="ls-fold ls-group-auto-options"${settingsOpen?' open':''}><summary>Интервал и AI</summary>
       <label class="ls-group-interval">Раз в <select id="ls-group-auto-interval"${gs.busy?' disabled':''}>${[...new Set([5,10,15,20,30,50,100,gs.interval])].sort((a,b)=>a-b).map(n=>`<option value="${n}"${n===gs.interval?' selected':''}>${n}</option>`).join('')}</select> ответов</label>
       <div class="ls-hint">Один пакет до 6 активных героев. Очки не меняются.</div>
@@ -478,7 +490,9 @@ export function autoviewSync() {
     const panel=$id('ls-panel-inner')||document.querySelector('.ls-panel-inner');
     const shell=panel?.closest('dialog')||panel?.closest('.popup')||panel?.closest('.ls-popup-wide');
     shell?.classList.add('ls-mobile-shell');
-    applyAppearance();renderDiag(); applyAutoClasses(); renderAutoCard(); renderWizard(); renderOverview(); renderInitiative(); renderOverviewHeroes(); renderAutoLog(); renderProfile(); autoviewDash();
+    for(const [name,fn] of [['appearance',applyAppearance],['classes',applyAutoClasses],['modes',renderAutoCard],['wizard',renderWizard],['overview',renderOverview],['initiative',renderInitiative],['heroes',renderOverviewHeroes],['log',renderAutoLog],['profile',renderProfile],['dashboard',autoviewDash],['diagnostics',renderDiag]]){
+      try{fn();}catch(e){renderFaults.add(name);console.error('[LoveScore] '+name,e);}
+    }
     const dst = $id('ls-dash-status'); if (dst) dst.innerHTML = statusHtml();
   } catch (e) { console.error('[LoveScore] autoview', e); }
 }
@@ -552,6 +566,7 @@ function onClick(e) {
     toast('info', `Уровень: ${AUTO_STAGES[i].label}. Очки: ${pt}`); autoviewSync();
   }
   else if (act === 'group-off') { const k = $id('ls-group-enabled'); if (k) { k.checked = false; k.dispatchEvent(new Event('change', { bubbles: true })); } autoviewSync(); }
+  else if(act==='diag-test'){diagnosticChecks=runDiagnosticChecks();renderDiag();toast(diagnosticChecks.every(t=>t.ok)?'success':'warning','Самопроверка: '+diagnosticChecks.filter(t=>t.ok).length+'/'+diagnosticChecks.length);}
   else if (act === 'diag-copy') { copyText(buildReport()).then(ok => toast(ok ? 'success' : 'warning', ok ? 'Отчёт скопирован' : 'Не удалось скопировать: открой «Показать отчёт» и выдели текст вручную')); }
   else if (act === 'diag-save') {
     const a = document.createElement('a'), t = new Date(), p = n => String(n).padStart(2, '0');
@@ -559,7 +574,7 @@ function onClick(e) {
     a.download = `love-score-report-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}.txt`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
-  else if (act === 'diag-clear') { cfg()._autoDiag = []; saveSettingsDebounced(); renderDiag(); toast('info', 'Журнал очищен'); }
+  else if (act === 'diag-clear') { cfg()._autoDiag = []; renderFaults.clear(); saveSettingsDebounced(); renderDiag(); toast('info', 'Журнал очищен'); }
   else if (act === 'retry') document.dispatchEvent(new CustomEvent('ls-auto-retry'));
   else if (act === 'max-ai') suggestMax();
   else if (act === 'max-apply') {
@@ -627,7 +642,7 @@ export function bindAutoView() {
     if(id==='ls-group-auto-interval'){if(!isGroupDiaryBusy()){configureGroupAuto(chatLoveData(),chatArr(),{interval:e.target.value});saveSettingsDebounced();renderOverviewHeroes();}return;}
     if(id==='ls-auto-interval'){ cfg().autoReviewInterval=reviewInterval(e.target.value); saveSettingsDebounced(); autoviewSync(); return; }
     if (id === 'ls-auto-prefill' || id === 'ls-auto-figspaces' || id === 'ls-auto-nothink') { cfg()[id === 'ls-auto-prefill' ? 'autoPrefill' : id === 'ls-auto-nothink' ? 'autoNoThink' : 'autoFigureSpaces'] = e.target.checked; saveSettingsDebounced(); return; }
-    if (id === 'ls-diag-head') { cfg().autoDiagReply = e.target.checked; saveSettingsDebounced(); return; }
+    if (id === 'ls-diag-head') { cfg().autoDiagReply = e.target.checked; if(!e.target.checked)for(const entry of cfg()._autoDiag||[])delete entry.head; saveSettingsDebounced();renderDiag();return; }
     if (id === 'ls-simple-view') { cfg().simpleView = e.target.checked; saveSettingsDebounced(); applyAutoClasses(); return; }
     const tokKey = { 'ls-auto-tok-profile': 'autoTokProfile', 'ls-auto-tok-review': 'autoTokReview', 'ls-auto-tok-history': 'autoTokHistory' }[id];
     if (tokKey) { const n = Math.round(+e.target.value); cfg()[tokKey] = n >= 200 ? Math.min(16000, n) : 0; e.target.value = cfg()[tokKey] || ''; saveSettingsDebounced(); return; }
