@@ -379,12 +379,13 @@ export function fmtScore(n) {
 
 // manual = запись сделана человеком из панели, а не разбором тегов поста. Такие
 // записи переживают откат свайпа/удаления (см. restoreMsgSnapshot).
-export function addToLog(d, delta, reason, manual = false) {
+export function addToLog(d, delta, reason, manual = false, npc = null) {
   if (!d.scoreLog) d.scoreLog = [];
   const sign = delta >= 0 ? '+' : '';
   d.scoreLog.unshift({
     delta, sign: sign + delta, reason: reason || '',
-    score: roundScore(d.score),                                                  // счёт ПОСЛЕ изменения — для истории/экспорта
+    score: roundScore(npc ? npc.score : d.score),
+    ...(npc ? { npcId: String(npc.id), npcName: String(npc.name || 'NPC') } : {}),                                                  // счёт ПОСЛЕ изменения — для истории/экспорта
     date: new Date().toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }),
     ...(manual ? { manual: true } : {}),
   });
@@ -393,14 +394,14 @@ export function addToLog(d, delta, reason, manual = false) {
 
 // ─── Тренд и история (реконструкция из scoreLog) ──────────────────────────────
 export function getTrend(d) {
-  const log = d.scoreLog || [];
+  const log = (d.scoreLog || []).filter(e => !e.npcId);
   if (!log.length) return null;
   const recent = log.slice(0, 3).reduce((a, e) => a + (e.delta || 0), 0);
   return recent > 0 ? 1 : recent < 0 ? -1 : 0;
 }
 
 export function getScoreHistory(d, max = 14) {
-  const log = d.scoreLog || [];
+  const log = (d.scoreLog || []).filter(e => !e.npcId);
   const pts = [roundScore(d.score)];
   let cur = d.score;
   for (let i = 0; i < log.length && pts.length <= max; i++) {
