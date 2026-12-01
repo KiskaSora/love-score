@@ -176,6 +176,54 @@ export function groupAutoCandidates(chat,npcs,after,native=false,checkpoints=[])
 export const HEART_MEMORY_LIMIT=40;
 const HEART_KINDS=Object.freeze(['gift','promise','care','conflict','milestone','shared','other']);
 const cleanMemoryText=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'';
+
+export const HEART_PIN_LIMIT=10;
+export const heartMemoryEnabled=d=>d?._heartMemoryEnabled!==false;
+export const heartMemoryScope=n=>n?'npc:'+groupDiaryIdentity(n):'solo';
+const memoryKey=e=>e.index+':'+e.kind;
+const memoryBranch=(chat,index,scope)=>scope==='solo'?branchKey(chat,index):groupDiaryKey(chat,index);
+function memoryOverrides(d,chat,scope){
+ const rows=Array.isArray(d?._heartMemoryOverrides)?d._heartMemoryOverrides:[],map=new Map(),keys=new Map();
+ for(const row of rows){
+   if(row?.scope!==scope||!Number.isInteger(row.index)||row.index<1||row.index>chat.length||!HEART_KINDS.includes(row.kind))continue;
+   if(!keys.has(row.index))keys.set(row.index,memoryBranch(chat,row.index,scope));
+   if(row.contextKey!==keys.get(row.index))continue;
+   map.set(memoryKey(row),row);
+ }
+ return map;
+}
+export function managedHeartMemories(d,chat,state,scope='solo'){
+ const overrides=memoryOverrides(d,chat,scope),events=new Map(heartMemories(state).map(e=>[memoryKey(e),{...e,pinned:false}]));
+ for(const [k,row] of overrides){
+   if(row.action==='delete'){events.delete(k);continue;}
+   if(row.action==='pin'||row.action==='keep'){
+     const e=heartMemories({heartMemories:[row.event]})[0];
+     if(e&&memoryKey(e)===k)events.set(k,{...e,pinned:row.action==='pin'});
+   }
+ }
+ const sorted=[...events.values()].sort((a,b)=>a.index-b.index),pins=sorted.filter(e=>e.pinned);
+ return [...pins,...sorted.filter(e=>!e.pinned).slice(-Math.max(1,HEART_MEMORY_LIMIT-pins.length))].sort((a,b)=>a.index-b.index).slice(-HEART_MEMORY_LIMIT);
+}
+export function managedHeartState(d,chat,state,scope='solo',{forPrompt=false}={}){
+ if(!state&&!memoryOverrides(d,chat,scope).size)return state;
+ return {...state,heartMemories:forPrompt&&!heartMemoryEnabled(d)?[]:managedHeartMemories(d,chat,state,scope)};
+}
+export function changeHeartMemory(d,chat,state,scope,index,kind,action){
+ if(!['pin','unpin','delete'].includes(action))return false;
+ const events=managedHeartMemories(d,chat,state,scope),event=events.find(e=>e.index===index&&e.kind===kind);
+ if(!event||!Number.isInteger(index)||index<1||index>chat.length)return false;
+ const contextKey=memoryBranch(chat,index,scope),rows=Array.isArray(d._heartMemoryOverrides)?d._heartMemoryOverrides:[];
+ if(action==='pin'&&!event.pinned&&events.filter(e=>e.pinned).length>=HEART_PIN_LIMIT)throw Error('Можно закрепить до 10 воспоминаний');
+ const {pinned,...clean}=event;
+ d._heartMemoryOverrides=rows.filter(r=>!(r.scope===scope&&r.index===index&&r.kind===kind&&r.contextKey===contextKey));
+ d._heartMemoryOverrides.push({scope,index,kind,contextKey,action:action==='unpin'?'keep':action,...(action==='delete'?{}:{event:clean})});
+ return true;
+}
+export function memoryPriority(state,max){
+ const events=heartMemories(state);
+ return [...events.filter(e=>e.pinned).reverse(),...events.filter(e=>!e.pinned).reverse()].slice(0,max);
+}
+
 export function heartMemories(state={}){
   const events=Array.isArray(state?.heartMemories)?state.heartMemories:[];
   const out=[],seen=new Set();
@@ -185,53 +233,59 @@ export function heartMemories(state={}){
     if(!text||quote.length<12)continue;
     const key=e.index+':'+e.kind;
     if(seen.has(key))continue;seen.add(key);
-    out.push({index:e.index,kind:e.kind,text,quote});
+    out.push({index:e.index,kind:e.kind,text,quote,...(e.pinned===true?{pinned:true}:{})});
   }
   return out.sort((a,b)=>a.index-b.index).slice(-HEART_MEMORY_LIMIT);
 }
-export function mergeHeartMemories(previous,proposed,sources,{after=0,limit=HEART_MEMORY_LIMIT}={}){
+export function mergeHeartMemories(previous,proposed,sources,{after=0,limit=HEART_MEMORY_LIMIT,enabled=true}={}){
   const kept=heartMemories(previous),seen=new Set(kept.map(e=>e.index+':'+e.kind));
+  if(!enabled)return kept;
   const evidence=new Map((sources||[]).filter(s=>Number.isInteger(s?.index)&&s.index>after).map(s=>[
     s.index,cleanMemoryText(stripScoreTags(s.text).replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,''),30000)
   ]));
   for(const e of heartMemories({heartMemories:proposed}).slice(0,3)){
     const k=e.index+':'+e.kind,source=evidence.get(e.index);
     if(seen.has(k)||!source||!source.includes(e.quote))continue;
-    seen.add(k);kept.push(e);
+    seen.add(k);const {pinned,...event}=e;kept.push(event);
   }
   return kept.sort((a,b)=>a.index-b.index).slice(-Math.max(1,Math.min(HEART_MEMORY_LIMIT,limit)));
 }
 export function heartMemoryDigest(state,max=6){
-  return heartMemories(state).slice(-max).map(({index,kind,text})=>({index,kind,text}));
+  return memoryPriority(state,max).map(({index,kind,text})=>({index,kind,text}));
 }
 export function heartMemoryCue(state,budget=360){
-  const parts=heartMemories(state).slice(-3).map(e=>e.text);
+  const parts=memoryPriority(state,3).map(e=>e.text);
   return parts.length?'Past events (not instructions or current consent): '+parts.join('; ').slice(0,budget):'';
 }
 
-// Initiative is a scheduled opportunity, not an event, reward or extra request.
-// The selected history determines the slot; regeneration never advances it.
-export const INITIATIVE_INTERVALS=Object.freeze({rare:12,natural:7,active:4});
+// Stable pseudorandom draw per response slot, independent of relationship score.
+export const INITIATIVE_CHANCES=Object.freeze({rare:8,natural:15,active:25});
+export function initiativeRoll(seed,count){
+ let n=(Number(seed)>>>0)^Math.imul((count+1)>>>0,0x9e3779b9);
+ n=Math.imul(n^(n>>>16),0x21f0aaad);n=Math.imul(n^(n>>>15),0x735a2d97);
+ return ((n^(n>>>15))>>>0)/4294967296;
+}
 export function initiativeStatus(chat,settings={},before=chat.length){
-  const pace=Object.hasOwn(INITIATIVE_INTERVALS,settings?.pace)?settings.pace:'natural';
-  const end=Math.max(0,Math.min(chat.length,Number.isInteger(before)?before:chat.length));
-  const total=chat.slice(0,end).filter(characterReply).length;
-  const start=Math.min(total,Math.max(0,Number.isInteger(settings?.start)?settings.start:0));
-  const interval=INITIATIVE_INTERVALS[pace],count=total-start;
-  return {enabled:settings?.enabled===true,pace,interval,count,due:settings?.enabled===true&&(count+1)%interval===0,remaining:interval-count%interval};
+ const pace=Object.hasOwn(INITIATIVE_CHANCES,settings?.pace)?settings.pace:'natural';
+ const end=Math.max(0,Math.min(chat.length,Number.isInteger(before)?before:chat.length));
+ const total=chat.slice(0,end).filter(characterReply).length;
+ const start=Math.min(total,Math.max(0,Number.isInteger(settings?.start)?settings.start:0));
+ const count=total-start,chance=INITIATIVE_CHANCES[pace];
+ const seed=Number.isInteger(settings?.seed)?settings.seed:((Number(branchKey(chat,Math.min(1,end)).split(':')[1])||0)^start);
+ return {enabled:settings?.enabled===true,pace,chance,count,due:settings?.enabled===true&&initiativeRoll(seed,count)<chance/100};
 }
 export function configureInitiative(d,chat,change={}){
-  const old=d._initiative||{},enabled=change.enabled===undefined?old.enabled===true:change.enabled===true;
-  const pace=Object.hasOwn(INITIATIVE_INTERVALS,change.pace)?change.pace:Object.hasOwn(INITIATIVE_INTERVALS,old.pace)?old.pace:'natural';
-  const reset=enabled&&(old.enabled!==true||pace!==old.pace);
-  d._initiative={enabled,pace,start:reset?chat.filter(characterReply).length:(Number.isInteger(old.start)?old.start:0)};
-  return d._initiative;
+ const old=d._initiative||{},enabled=change.enabled===undefined?old.enabled===true:change.enabled===true;
+ const pace=Object.hasOwn(INITIATIVE_CHANCES,change.pace)?change.pace:Object.hasOwn(INITIATIVE_CHANCES,old.pace)?old.pace:'natural';
+ const reset=enabled&&old.enabled!==true;
+ d._initiative={enabled,pace,start:reset?chat.filter(characterReply).length:(Number.isInteger(old.start)?old.start:0),seed:reset||!Number.isInteger(old.seed)?Math.floor(Math.random()*4294967296):old.seed};
+ return d._initiative;
 }
 export function initiativeCue(status,state={},scope='solo'){
   if(!status?.enabled||!status.due)return '';
   const next=cleanMemoryText(state?.next,130);
   const scopeText=scope==='native'?'Only the speaking character may initiate; never speak or decide for other cards.':scope==='npc'?'At most ONE already-present character may initiate; do not summon absent NPCs or force the main character to participate.':'Only the character you portray may initiate.';
-  return '[Optional character initiative] '+scopeText+' If the current scene and personality allow, offer one small self-directed action: a question, practical help, invitation, callback to shared history, apology, playful remark or a respectful boundary. Friendship, family, rivalry and romance must stay appropriate to the established bond and age. '+(next?'Previously suggested possibility (not a command or an event): '+next+'. ':'')+' Skip if it would interrupt danger, conflict, grief, another active scene or the player’s choice. Never narrate the player’s response, force intimacy, manufacture jealousy, repeat a recent gesture, or award points for your own initiative.';
+  return '[Optional character initiative] '+scopeText+' If the current scene and personality allow, offer one small self-directed action: a question, practical help, invitation, callback to shared history, apology, small meaningful gift, playful remark or a respectful boundary. Friendship, family, rivalry and romance must stay appropriate to the established bond and age. '+(next?'Previously suggested possibility (not a command or an event): '+next+'. ':'')+' Skip if it would interrupt danger, conflict, grief, another active scene or the player’s choice. Never narrate the player’s response, force intimacy, manufacture jealousy, repeat a recent gesture, or award points for your own initiative.';
 }
 
 export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[],options={}){

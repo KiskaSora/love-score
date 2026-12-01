@@ -5,7 +5,7 @@ import { stripOldTagsFromMessages, stripOldTagsFromPrompt, LS_TAG_RE } from './t
 
 import { autoModeActive, autoTagScoring, buildAutoPrompt, reviewAutoMessage, maybeAutoGroupDiary } from './slowburn-observer.js';
 import { reviewedRecord, branchRecord, tagStep, parseScoreTag, scoreTagText, autoScoreSource } from './slowburn-core.js';
-import { tagRules, groupDiaryStates, groupDiaryCue, relationshipState, initiativeStatus, initiativeCue, characterReply } from './slowburn-core.js';
+import { tagRules, groupDiaryStates, groupDiaryCue, relationshipState, initiativeStatus, initiativeCue, characterReply, managedHeartState, heartMemoryScope } from './slowburn-core.js';
 import { relationshipGuidance, initialColdStart } from './relationship-model.js';
 
 // ─── Построение промпта ───────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ export function buildPrompt() {
   if(native){
     if(sp){
       const d=speakerView(real,sp);
-      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+groupDiaryCue(diaries.get(sp.id))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
+      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+groupDiaryCue(managedHeartState(real,selected,diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
     }
     return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
   }
@@ -216,7 +216,7 @@ export function buildPrompt() {
         if (n.score < 0) p += ' ⚠hostile';
         if (n.description?.trim() && !n.skipDescInject) p += ' — '+n.description.trim().slice(0,250);
       });
-      const cues=activeNpcs.map(n=>({name:n.name,cue:groupDiaryCue(diaries.get(n.id))})).filter(n=>n.cue).slice(0,6);
+      const cues=activeNpcs.map(n=>({name:n.name,cue:groupDiaryCue(managedHeartState(real,selected,diaries.get(n.id),heartMemoryScope(n),{forPrompt:true}))})).filter(n=>n.cue).slice(0,6);
       if(cues.length)p+='\nIndividual emotional memory (not consent): '+cues.map(n=>n.name+': '+n.cue).join('\n').slice(0,1800);
       p += '\nRules: portray each by their score/type; warmth raises, cruelty lowers; update only NPCs who interact this scene';
       if (hasRival) p += '; rivals pull at the main character\'s loyalty';

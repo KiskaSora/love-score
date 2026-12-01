@@ -2,7 +2,7 @@
 // classes and colors; no styles or layout assets are replaced.
 import { saveSettingsDebounced } from '../../../../script.js';
 import { chatLoveData, getChatId, escHtml, toast } from './config.js';
-import { relationshipState, characterReply, METER_KEYS, EMOTION_METERS, diaryFields, heartMemories } from './slowburn-core.js';
+import { relationshipState, characterReply, METER_KEYS, EMOTION_METERS, diaryFields, heartMemories, managedHeartState, heartMemoryEnabled, heartMemoryScope } from './slowburn-core.js';
 import { createHistoryDraft, previewHistoryImport, applyHistoryImport, getAutoReviewStatus } from './slowburn-observer.js';
 
 let draft=null,busy=false,opened=false,viewChat=null,actionEpoch=0;
@@ -30,7 +30,7 @@ export function historyImportHTML(){
   h+=`<details class="ls-adv"><summary>Память и независимые шкалы</summary>${field('memory','Полная память',1200,4)}<div class="ls-hint">Шкалы от 0 до 10. Можно оставить пустыми; они не открывают близость.</div>`;
   for(const [k,label]of Object.entries({feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости',liking:'Симпатия',attraction:'Романтическое притяжение',attachment:'Привязанность',hurt:'Нерешённая обида'}))h+=`<div class="ls-setup-row"><label for="ls-history-${k}">${label}</label><input class="ls-num-input" type="number" min="0" max="10" step="0.1" id="ls-history-${k}" data-ls-history-meter="${k}" value="${escHtml(String(v.state.meters?.[k]??''))}"></div>`;
   h+=field('tension','Внутреннее противоречие',180)+field('whatChanged','Что изменилось',180)+field('secretThought','Возможная тайная мысль',240);
-  h+=heartMemoryHTML(v.state,{group:true});
+  h+=heartMemoryHTML(v.state,{group:true,readonly:true});
   h+=`</details><div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-apply">${icon('fa-check')} Применить</button><button type="button" class="menu_button" data-ls-act="history-cancel">Отменить</button></div>`;
  }
  return h+'</div>';
@@ -39,12 +39,16 @@ export function historyImportHTML(){
 
 
 const memoryKinds={gift:['Подарок','fa-gift','sand'],promise:['Обещание','fa-handshake','blue'],care:['Забота','fa-heart','rose'],conflict:['Конфликт','fa-heart-crack','muted'],milestone:['Важный момент','fa-star','rose'],shared:['Совместное событие','fa-book-open','sage'],other:['Воспоминание','fa-bookmark','blue']};
-export function heartMemoryHTML(record,{group=false,open=false}={}){
- const events=heartMemories(record);
- return '<details class="ls-fold ls-heart-memory" '+(group?'data-ls-fold="memory"':'id="ls-overview-heart-memory"')+(open?' open':'')+'><summary>'+icon('fa-book-heart')+' Память сердца <span class="ls-memory-count">'+events.length+'</span></summary>'+
-  (events.length?'<div class="ls-memory-list">'+events.slice().reverse().map(e=>{
+export function heartMemoryHTML(record,{group=false,open=false,readonly=false,npc=null}={}){
+ const d=chatLoveData(),enabled=heartMemoryEnabled(d);
+ const events=readonly?heartMemories(record):heartMemories(managedHeartState(d,chat(),record,heartMemoryScope(npc)));
+ const sorted=[...events].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.index-a.index);
+ const controls=e=>readonly?'':'<div class="ls-memory-actions"><button type="button" class="menu_button ls-memory-pin" data-ls-act="memory-pin" data-index="'+e.index+'" data-kind="'+e.kind+'" aria-pressed="'+!!e.pinned+'" title="'+(e.pinned?'Открепить':'Закрепить')+'" aria-label="'+(e.pinned?'Открепить':'Закрепить')+'">'+icon('fa-thumbtack')+'</button><button type="button" class="menu_button ls-memory-delete" data-ls-act="memory-delete" data-index="'+e.index+'" data-kind="'+e.kind+'" title="Удалить воспоминание" aria-label="Удалить воспоминание">'+icon('fa-trash')+'</button></div>';
+ return '<details class="ls-fold ls-heart-memory" '+(group?'data-ls-fold="memory"':'id="ls-overview-heart-memory"')+(open?' open':'')+'><summary>'+icon('fa-book-heart')+' Память сердца <span class="ls-memory-count">'+events.length+(enabled?'':' · Выкл.')+'</span></summary>'+
+  (!enabled?'<div class="ls-hint">Архив выключен. Записи сохранены, но не используются.</div>':'')+
+  (events.length?'<div class="ls-memory-list">'+sorted.map(e=>{
    const [label,ic,col]=memoryKinds[e.kind];
-   return '<div class="ls-memory-entry"><span class="ls-memory-icon" style="color:var(--ls-'+col+')">'+icon(ic)+'</span><div class="ls-memory-text"><small>'+label+' · #'+e.index+'</small><div>'+escHtml(e.text)+'</div><details class="ls-memory-source"><summary>Цитата из истории</summary><q>'+escHtml(e.quote)+'</q></details></div></div>';
+   return '<div class="ls-memory-entry"><span class="ls-memory-icon" style="color:var(--ls-'+col+')">'+icon(ic)+'</span><div class="ls-memory-text"><small>'+label+' · #'+e.index+(e.pinned?' · Закреплено':'')+'</small><div>'+escHtml(e.text)+'</div><details class="ls-memory-source"><summary>Цитата из истории</summary><q>'+escHtml(e.quote)+'</q></details></div>'+controls(e)+'</div>';
   }).join('')+'</div>':'<div class="ls-hint">Важные события появятся после анализа.</div>')+'</details>';
 }
 
