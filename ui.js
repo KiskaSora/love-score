@@ -727,7 +727,7 @@ export function renderScoreLog() {
     const arr = pos ? '↑' : neg ? '↓' : '→', sig = e.sign || (e.delta >= 0 ? '+'+e.delta : String(e.delta));
     return '<div class="ls-log-entry" style="background:'+bg+';">'
       +'<span class="ls-log-delta" style="color:'+dc+';">'+arr+'&thinsp;'+escHtml(sig)+'</span>'
-      +((e.reason||'').trim() ? '<span class="ls-log-reason">'+escHtml(e.reason)+'</span>' : '<span class="ls-log-reason" style="opacity:.25;font-style:italic;">—</span>')
+      +((e.reason||'').trim() ? '<span class="ls-log-reason">'+(e.npcName?'<b>'+escHtml(e.npcName)+'</b>: ':'')+escHtml(e.reason)+'</span>' : '<span class="ls-log-reason" style="opacity:.6;font-style:italic;">Модель не указала причину</span>')
       +(e.date ? '<span class="ls-log-date">'+escHtml(e.date)+'</span>' : '')
       +'</div>';
   }).join('');
