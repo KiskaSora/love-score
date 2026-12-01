@@ -58,6 +58,7 @@ export function injectStyles() {
   filter:var(--ls-glow,drop-shadow(0 4px 14px rgba(200,200,200,.25)));
   transition:filter .3s ease,transform .35s ease;
 }
+.ls-widget-character{position:absolute;top:100%;left:0;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;text-align:center;font-size:10px;font-weight:600;line-height:15px;color:var(--SmartThemeBodyColor,#fff);text-shadow:0 1px 3px #000;}
 #ls-widget:hover{filter:var(--ls-hover-glow,drop-shadow(0 6px 22px rgba(200,200,200,.5)));}
 #ls-widget:active{cursor:grabbing;}
 #ls-widget.ls-beat{animation:ls-hb .55s cubic-bezier(.36,1.8,.5,1) forwards;}
