@@ -56,7 +56,7 @@ export function buildPrompt() {
       const d=speakerView(real,sp);
       return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+groupDiaryCue(managedHeartState(real,selected,diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
     }
-    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
+    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. A non-zero change MUST include a concrete reason in the story language, explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
   }
   // Solo with NPCs: use the same relationship engine, not Classic.
   // The main card has its own score; NPC changes use explicit stable IDs.
@@ -70,7 +70,7 @@ export function buildPrompt() {
       return 'ID '+String(n.id)+' | '+String(n.name).slice(0,100)+' | '+n.score+'/'+n.maxScore+' | '+(RELATION_TYPES[n.relationType]?.label||'neutral')+(desc?' | '+desc:'')+(state?' | '+groupDiaryCue(state):'');
     });
     prompt+='\n[INDIVIDUAL NPC RELATIONSHIPS]\n'+rows.join('\n').slice(0,4500);
-    prompt+='\nOnly update NPCs who actually interact with the player. Append one signed change per changed NPC outside reasoning: <!-- [NPC_SCORE:ID:+0.1] --> or <!-- [NPC_SCORE:ID:-0.1] -->. Use the exact ID above. No absolute totals. Each NPC uses the same selected pace relative to their own maximum. No points are transferred between characters.';
+    prompt+='\nOnly update NPCs who actually interact with the player. Append one signed change per changed NPC outside reasoning: <!-- [NPC_SCORE:ID:+0.1:reason] --> or <!-- [NPC_SCORE:ID:-0.1:reason] -->. Every non-zero change MUST include a concrete reason in the story language, explaining what the player did and why it mattered to this NPC. Use the exact ID above. No absolute totals. Each NPC uses the same selected pace relative to their own maximum. No points are transferred between characters.';
   }
   return prompt;
 }
@@ -137,7 +137,7 @@ function applyTagScore(d, c, text, S, msg) {
     const ov = d.score; d.score = clampS(ov + st.delta);
     const dl = roundScore(d.score - ov);
     if (dl !== 0) {
-      addToLog(d, dl, st.reason || (st.clamped ? 'ограничено потолком' : ''));
+      addToLog(d, dl, st.reason || 'Модель не указала причину');
       if ((ov >= 0 && d.score < 0) || (ov < 0 && d.score >= 0)) S.flip(); else S.pulse();
     }
   }
@@ -151,7 +151,8 @@ function applyNativeGroupScore(d,c,text,S,msg,group){
   author._autoBigCD=st.bigCD;
   const before=author.score;
   author.score=roundScore(Math.max(MIN_SCORE,Math.min(author.maxScore,before+st.delta)));
-  if(author.score!==before)S.renderGroupNpcs();
+  if(author.score!==before){addToLog(d,roundScore(author.score-before),st.reason || 'Модель не указала причину',false,author);S.renderGroupNpcs();S.pulse();}
+  S.refresh();S.syncUI();S.renderScoreLog();
 }
 function applyScoring(d,c,text,S,aiIndex,msg){
   const native=getNativeGroup();
@@ -162,9 +163,10 @@ function applyScoring(d,c,text,S,aiIndex,msg){
     for(const result of updates){
       const npc=d.groupNpcs.find(n=>n.id===result.id);
       if(!npc)continue;
-      npc.score=result.score;npc._autoBigCD=result.bigCD;
+      const before=npc.score; npc.score=result.score;npc._autoBigCD=result.bigCD;
+      if(npc.score!==before)addToLog(d,roundScore(npc.score-before),result.reason || 'Модель не указала причину',false,npc);
     }
-    if(updates.length)S.renderGroupNpcs();
+    if(updates.length){S.renderGroupNpcs();S.renderScoreLog();S.syncUI();}
     return;
   }
   const reviewed=msg?branchRecord(getChat(),getChat().indexOf(msg)):null;
