@@ -1,5 +1,5 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend } from './config.js';
+import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend, getNativeGroup, getChat, findNativeNpc } from './config.js';
 import { tr as i18nTr } from './i18n.js';
 import { autoStage, autoStageOn } from './autostage.js';
 
@@ -58,10 +58,10 @@ export function heartColor(score, max, rt='neutral') {
   }
 }
 
-export function heartStroke(score, rt='neutral') {
-  const themed=paletteHeartColor(score,loveData().maxScore||100,rt);if(themed){const [ar,ag,ab]=_h2r(themed);return `rgba(${ar},${ag},${ab},.55)`;}
+export function heartStroke(score, rt='neutral', max=loveData().maxScore||100) {
+  const themed=paletteHeartColor(score,max,rt);if(themed){const [ar,ag,ab]=_h2r(themed);return `rgba(${ar},${ag},${ab},.55)`;}
   if (score >= 0) {
-    const r = Math.max(0, Math.min(1, score / (loveData().maxScore || 100)));
+    const r = Math.max(0, Math.min(1, score / Math.max(1,max)));
     if (r < 0.15) return 'rgba(200,200,200,.35)';
     const [r1,g1,b1] = _h2r((RELATION_TYPES[rt] || RELATION_TYPES.romance).color);
     return `rgba(${r1},${g1},${b1},.5)`;
@@ -105,7 +105,7 @@ export function buildTipHTML(rt) {
 
 export function buildHeartSVG(score, max, rt='neutral') {
   const isNeg = score < 0;
-  const col = heartColor(score, max, rt), stroke = heartStroke(score, rt);
+  const col = heartColor(score, max, rt), stroke = heartStroke(score, rt, max);
   let fillY, fillH, tr = '';
   if (!isNeg) {
     const r = Math.max(0, Math.min(1, score / max));
@@ -166,8 +166,21 @@ export function applyWidgetSize(sz) {
 
 export function clamp(val, lo, hi) { return Math.max(lo, Math.min(hi, val)); }
 
-export function updateWidgetGlow(rt, isNeg) {
-  const c = cfg(), d = loveData();
+// A native group has no shared romantic score. Display the last identifiable speaker.
+export function widgetRelationshipView(d=loveData(),group=getNativeGroup(),chat=getChat()){
+  if(!group)return {data:d,label:cfg().groupMode?'Главная карточка':''};
+  const members=group.members||[],npcs=d.groupNpcs||[];
+  let npc=null;
+  for(let i=chat.length-1;i>=0&&!npc;i--){
+    const m=chat[i];if(!m||m.is_user||m.is_system)continue;
+    npc=findNativeNpc(npcs,members,m.name,m.original_avatar);
+  }
+  if(!npc){for(const m of members){npc=findNativeNpc(npcs,members,m.name,m.avatar);if(npc)break;}}
+  if(!npc)return {data:{score:0,maxScore:Math.max(1,d.maxScore||100),relationType:'neutral',scoreLog:[]},label:'Группа',empty:true};
+  return {data:{...npc,scoreLog:(d.scoreLog||[]).filter(e=>String(e.npcId)===String(npc.id))},label:npc.name||'Персонаж'};
+}
+export function updateWidgetGlow(rt, isNeg, d=widgetRelationshipView().data) {
+  const c = cfg();
   if(c.widgetGlow===false){document.documentElement.style.setProperty('--ls-glow','none');document.documentElement.style.setProperty('--ls-hover-glow','none');return;}
   let r, g, b;
   const themed=paletteHeartColor(d.score,d.maxScore||100,rt);
@@ -180,17 +193,22 @@ export function updateWidgetGlow(rt, isNeg) {
 
 export function _renderWidgetContent(w) {
   if (!w) return;
-  const d = loveData(), c = cfg();
+  const view=widgetRelationshipView(), d=view.data, c=cfg();
   applyAppearance();
   const style = c.heartStyle || 'svg';
   if (style === 'blur') {
     w.innerHTML = buildBlurHeart(d.score, d.maxScore, d.relationType || 'neutral');
     w.style.filter = '';
-    updateWidgetGlow(d.relationType||'neutral',d.score<0);
+    updateWidgetGlow(d.relationType||'neutral',d.score<0,d);
   } else {
     w.innerHTML = buildHeartSVG(d.score, d.maxScore, d.relationType || 'neutral');
-    updateWidgetGlow(d.relationType || 'neutral', d.score < 0);
+    updateWidgetGlow(d.relationType || 'neutral', d.score < 0,d);
   }
+  if(view.label){
+    const label=document.createElement('span');label.className='ls-widget-character';label.textContent=view.label;w.appendChild(label);
+    w.setAttribute('aria-label',view.empty?'Группа: пока нет данных':view.label+' '+fmtScore(d.score)+' / '+d.maxScore);
+  }else w.setAttribute('aria-label','Love Score '+fmtScore(d.score)+' / '+d.maxScore);
+  if(view.empty){const n=w.querySelector('#ls-score-main,.ls-heart-num');if(n)n.textContent='—';const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='';}
   // Стрелка направления (тренд последних изменений)
   if (c.showTrend!==false) {
     const tr = getTrend(d);
@@ -294,13 +312,13 @@ function bindViewportGuard() {
 export function createWidget(onActivate) {
   if (typeof onActivate === 'function') _onActivate = onActivate;
   if (document.getElementById('ls-widget') || !document.body) return;
-  const d = loveData(), c = cfg();
+  const d = widgetRelationshipView().data, c = cfg();
   const w = document.createElement('div'); w.id = 'ls-widget';
   w.style.setProperty('display',c.isEnabled&&c.widgetVisible!==false?'block':'none','important');
   _renderWidgetContent(w);
   document.body.appendChild(w);
   const sz = c.widgetSize || 64; applyWidgetSize(sz);
-  updateWidgetGlow(d.relationType || 'neutral', d.score < 0);
+  updateWidgetGlow(d.relationType || 'neutral', d.score < 0,d);
   applySavedPos(w, sz);
   makeDraggable(w, _onActivate);
   bindViewportGuard();
