@@ -1,14 +1,14 @@
 // Интерфейс автоматического слоубёрна: карточка режима, быстрый старт, «Профиль и память»,
 // лента оценок, песочница, статус на сердечке, простой вид. Данные берёт из метаданных чата и настроек.
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, chatLoveData, getChatId, getNativeGroup, toast, escHtml } from './config.js';
-import { getConnectionProfiles, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
+import { cfg, chatLoveData, getChatId, getNativeGroup, toast, escHtml, RELATION_TYPES } from './config.js';
+import { getConnectionProfiles, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen, npcAvatarSource } from './ai.js';
 import { autoModeActive, forceAutoProfile, previewAutoReview, suggestMaxScore, getAutoReviewStatus } from './slowburn-observer.js';
 import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply } from './slowburn-core.js';
 import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction } from './historyview.js';
 import { relationshipSettingsHTML, captureRelationshipInput, changeRelationshipSelection, handleRelationshipAction } from './relationshipview.js';
 import { autoStage, AUTO_STAGES, stagePoint } from './autostage.js';
-import { refreshWidget } from './heart.js';
+import { refreshWidget, paletteHeartColor, applyAppearance } from './heart.js';
 import { updatePromptInjection, getCurrentInjection } from './prompt.js';
 
 const $id = id => document.getElementById(id);
@@ -53,7 +53,7 @@ export function autoCardHTML(c, hintsHtml = '') {
       <details class="ls-adv"><summary>Как это работает</summary><div class="ls-hint">Очки не открывают близость. Число сообщений само по себе не начисляет баллы.</div>${hintsHtml}</details>
     </div>
   </div>
-  <div class="ls-locked ls-show-auto">${ico('fa-lock')}<span>Ручной режим отключён: правила, события, Hardcore, серии, остывание.</span><button type="button" class="menu_button" id="ls-reveal-manual" data-ls-act="reveal-manual">Показать</button></div>`;
+  <div class="ls-locked ls-show-auto">${ico('fa-lock')}<span>Ручные модификаторы</span><button type="button" class="menu_button" id="ls-reveal-manual" data-ls-act="reveal-manual">Показать</button></div>`;
 }
 // Опасная зона во вкладке «Хранилище»: сбросить этот чат или удалить данные всех чатов
 export function storageDangerHTML() {
@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.17';
+const EXT_VERSION = '1.17.0-beta.18';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -130,7 +130,7 @@ export function applyAutoClasses() {
     r.classList.remove('ls-collapsed');   // кнопки сворачивания шапки больше нет
     r.classList.toggle('ls-simple', !!c.simpleView&&!getNativeGroup());
     r.classList.toggle('ls-native-group',!!getNativeGroup());
-    const overview=r.querySelector('[data-pane="overview"]');if(overview)overview.dataset.groupNote=getNativeGroup()?'Открой вкладку «Окружение», чтобы увидеть личные очки героев.':'';
+
     r.classList.toggle('ls-reveal-manual', _reveal);
     const act = r.querySelector('.ls-nav-tab.active');
     if (act && getComputedStyle(act).display === 'none') r.querySelector('.ls-nav-tab[data-tab="overview"]')?.click();
@@ -391,17 +391,29 @@ function renderEditor() {
 export function autoviewDash() {
   if (!autoModeActive()) return;
   const d = chatLoveData(), st = autoStage(d.score, d.maxScore);
-  const chip = $id('ls-dash-chip'); if (chip) { chip.textContent = `Прогресс: ${d.score} / ${d.maxScore}`; chip.title = relationshipState(d,chatArr()).record?.summary || 'Очки не определяют близость'; chip.style.color = st.color; }
-  const heart = $id('ls-dash-heart'); if (heart) heart.style.setProperty('--ls-dash-col', st.color);
+  const chip = $id('ls-dash-chip'); if (chip) { chip.textContent = `Прогресс: ${d.score} / ${d.maxScore}`; chip.title = relationshipState(d,chatArr()).record?.summary || 'Очки не определяют близость'; chip.style.color = paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color; }
+  const heart = $id('ls-dash-heart'); if (heart) heart.style.setProperty('--ls-dash-col',paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color);
 }
 
-// ─── Общая перерисовка ────────────────────────────────────────────────────────
+function renderOverviewHeroes(){
+  const host=$id('ls-overview-heroes');if(!host)return;
+  const d=chatLoveData(),g=getNativeGroup();
+  if(!g&&!cfg().groupMode){host.innerHTML='';return;}
+  const npcs=(d.groupNpcs||[]).filter(n=>!g||g.members.some(m=>m.avatar===n.avatar));
+  host.innerHTML=`<section class="ls-dossier ls-hero-list"><div class="ls-dossier-heading"><span class="ls-dossier-icon">${ico('fa-users')}</span><h3>Персонажи</h3><span class="ls-hero-count">${npcs.length}</span></div>
+    ${npcs.length?npcs.map(n=>{
+      const av=npcAvatarSource(n),score=Number(n.score)||0,max=Math.max(1,Number(n.maxScore)||100),pct=Math.min(100,Math.abs(score)/(score<0?100:max)*100),rt=RELATION_TYPES[n.relationType]||RELATION_TYPES.neutral;
+      return `<button type="button" class="ls-hero-row" data-ls-act="hero-open" data-nid="${escHtml(n.id)}"><span class="ls-hero-avatar">${ico('fa-user')}${av?`<img src="${escHtml(av)}" alt="" onerror="this.style.display='none'">`:''}</span><span class="ls-hero-info"><b>${escHtml(n.name||'NPC')}</b><small>${escHtml(rt.label)}</small><span class="ls-hero-bar"><i style="width:${pct}%;background:var(--ls-${score<0?'blue':'rose'})"></i></span></span><strong style="color:var(--ls-${score<0?'blue':'rose'})">${escHtml(String(score))}<small>/${max}</small></strong>${ico('fa-chevron-right')}</button>`;
+    }).join(''):'<div class="ls-hint">Пока нет персонажей</div>'}
+    <button class="menu_button ls-hero-manage" type="button" data-ls-act="heroes-manage">${ico('fa-user-gear')} Управление персонажами</button></section>`;
+}
+ // ─── Общая перерисовка ────────────────────────────────────────────────────────
 export function autoviewSync() {
   try {
     const panel=$id('ls-panel-inner')||document.querySelector('.ls-panel-inner');
     const shell=panel?.closest('dialog')||panel?.closest('.popup')||panel?.closest('.ls-popup-wide');
     shell?.classList.add('ls-mobile-shell');
-    renderDiag(); applyAutoClasses(); renderAutoCard(); renderWizard(); renderOverview(); renderAutoLog(); renderProfile(); autoviewDash();
+    applyAppearance();renderDiag(); applyAutoClasses(); renderAutoCard(); renderWizard(); renderOverview(); renderOverviewHeroes(); renderAutoLog(); renderProfile(); autoviewDash();
     const dst = $id('ls-dash-status'); if (dst) dst.innerHTML = statusHtml();
   } catch (e) { console.error('[LoveScore] autoview', e); }
 }
@@ -438,6 +450,11 @@ function onClick(e) {
   const c = cfg(), d = chatLoveData(), act = b.dataset.lsAct;
   if (act === 'inject-refresh') { updatePromptInjection(); autoviewSync(); return; }
   if (act === 'inject-copy') { const text=getCurrentInjection()?.text; if(text)copyText(text).then(ok=>toast(ok?'success':'warning',ok?'Инжект скопирован':'Не удалось скопировать')); return; }
+  if(act==='hero-open'||act==='heroes-manage'){
+    document.querySelector('.ls-nav-tab[data-tab="group"]')?.click();
+    if(act==='hero-open'){const id=b.dataset.nid;setTimeout(()=>{const card=[...document.querySelectorAll('.ls-npc-card')].find(e=>e.dataset.nid===id);if(card){const details=card.querySelector('.ls-npc-options');if(details)details.open=true;card.scrollIntoView({block:'nearest'});}},100);}
+    return;
+  }
   if (act.startsWith('relation-')) { handleRelationshipAction(act); return; }
   if (act.startsWith('history-')) { handleHistoryAction(act); return; }
   if (act === 'scoremode') {
@@ -512,6 +529,7 @@ export function bindAutoView() {
   document.addEventListener('toggle', e => { if(e.target?.id==='ls-current-injection')_injectOpen=e.target.open; }, true);
   document.addEventListener('ls-auto-status', onStatus);
   document.addEventListener('ls-history-view', autoviewSync);
+  document.addEventListener('ls-heroes-view',renderOverviewHeroes);
   document.addEventListener('ls-history-applied', () => { updatePromptInjection(); autoviewSync(); });
   document.addEventListener('ls-relationship-view', autoviewSync);
   document.addEventListener('ls-relationship-applied', () => { updatePromptInjection(); refreshWidget(); autoviewSync(); });
@@ -820,12 +838,43 @@ const AUTO_CSS = `
 
 /* Native groups use member cards, not the legacy single-heart summary. */
 .ls-native-group .ls-dash-heart,.ls-native-group .ls-dash-chip,.ls-native-group .ls-dash-spark,.ls-native-group #ls-sparkline-section,.ls-native-group [data-pane="overview"]>.ls-hide-auto,.ls-native-group [data-pane="overview"]>.ls-fold{display:none!important}
-.ls-native-group [data-pane="overview"]::after{content:attr(data-group-note);font-size:12px}
+
 .ls-panel-inner .ls-npc-options{margin:6px 8px 8px}
 .ls-panel-inner .ls-npc-rt-row{flex-wrap:wrap}
 .ls-panel-inner .ls-npc-names{flex-wrap:wrap;min-width:0}
 .ls-panel-inner .ls-npc-names input{min-width:0;max-width:100%}
 @media(max-width:560px){.ls-panel-inner .ls-npc-meta{flex-wrap:wrap}.ls-panel-inner .ls-npc-body{min-width:0}.ls-panel-inner .ls-npc-top{gap:6px;padding:8px}.ls-panel-inner .ls-npc-score-row{flex-wrap:wrap}}
+
+/* beta.18: theme-aware appearance, compact diary and hero cards */
+:root[data-ls-palette="dark"] .ls-panel-inner{--ls-rose:#a96579;--ls-blue:#7794b1;--ls-sage:#849d79;--ls-sand:#b38f70;--ls-muted:#858c9b}
+:root[data-ls-palette="classic"] .ls-panel-inner{--ls-rose:#ff4466;--ls-blue:#5b8fd6;--ls-sage:#69d66b;--ls-sand:#e8923a;--ls-muted:#a1a8b4}
+:root[data-ls-palette="pastel"] .ls-panel-inner{--ls-muted:#a1a8b4}
+:root.ls-no-glow #ls-widget,:root.ls-no-glow #ls-widget:hover,:root.ls-no-glow #ls-widget .ls-trend-arrow,:root.ls-no-glow .ls-dash-heart,:root.ls-no-glow .ls-dash-trend{filter:none!important}
+:root.ls-no-glow .ls-heart-blur{filter:none!important}
+:root.ls-no-glow .ls-npc-bar-fill,:root.ls-no-glow .ls-npc-bar-neg{box-shadow:none!important}
+.ls-panel-inner .ls-palette-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0 10px}
+.ls-palette-choice{min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;min-height:54px;padding:7px 3px;border:1px solid var(--ls-line);border-radius:9px;color:var(--ls-ink);background:var(--ls-surface);font:inherit;font-size:12px;cursor:pointer}
+.ls-palette-choice.on{border-color:var(--ls-rose);background:color-mix(in srgb,var(--ls-rose) 12%,transparent)}
+.ls-palette-dots{display:flex;gap:3px}.ls-palette-dots i{width:11px;height:11px;border-radius:50%;display:block}
+.ls-look-toggles{display:grid;gap:4px;margin:7px 0}
+.ls-look-toggle{display:flex;align-items:center;gap:8px;min-height:38px;padding:2px 4px;font-size:13px;cursor:pointer}.ls-look-toggle i{color:var(--ls-rose);width:18px;text-align:center}.ls-look-toggle span{flex:1}
+.ls-look-toggle input{appearance:none!important;-webkit-appearance:none!important;position:relative;width:35px!important;height:20px!important;border-radius:12px!important;background:color-mix(in srgb,var(--ls-ink) 18%,transparent)!important;border:0!important;flex:none;cursor:pointer}
+.ls-look-toggle input::before{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
+.ls-look-toggle input:checked{background:var(--ls-rose)!important}.ls-look-toggle input:checked::before{transform:translateX(15px)}
+.ls-look-toggle input:focus-visible{outline:2px solid var(--ls-blue);outline-offset:2px}
+.ls-diary .ls-dossier-meters{gap:9px}.ls-diary .ls-meter-caption{font-size:13px}.ls-diary .ls-meter-track{height:5px}
+.ls-diary-part{margin:11px 0;overflow-wrap:anywhere}.ls-diary-part>small{display:block;color:var(--ls-ink);opacity:.65;font-size:12px;margin-bottom:5px}.ls-diary-part>.ls-pre{font-size:14px;line-height:1.55;white-space:pre-wrap}
+.ls-panel-inner .ls-diary-details{padding:0;border:0;background:transparent}.ls-panel-inner .ls-diary-details[open]>summary{border-bottom:1px solid var(--ls-line);margin-bottom:5px}
+.ls-panel-inner .ls-secret-thought>summary{justify-content:center}.ls-panel-inner .ls-secret-thought>summary::after{margin-left:auto}
+.ls-hero-count{margin-left:auto;opacity:.65;font-size:12px}
+.ls-hero-row{display:flex;align-items:center;gap:9px;width:100%;text-align:left;color:var(--ls-ink);font:inherit;padding:9px 0;background:none;border:0;border-bottom:1px solid var(--ls-line);cursor:pointer;min-width:0}
+.ls-hero-avatar{position:relative;width:42px;height:42px;border-radius:10px;display:grid;place-items:center;overflow:hidden;background:var(--ls-surface);color:var(--ls-blue);flex:none}.ls-hero-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ls-hero-info{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}.ls-hero-info b{font-size:13px;overflow-wrap:anywhere}.ls-hero-info small{font-size:11px;opacity:.65}.ls-hero-bar{height:4px;background:var(--ls-line);border-radius:5px;overflow:hidden}.ls-hero-bar i{display:block;height:100%;border-radius:5px}
+.ls-hero-row>strong{font-size:14px;white-space:nowrap}.ls-hero-row>strong small,.ls-npc-compact-score small{display:block;font-size:10px;opacity:.65}.ls-hero-row>i{font-size:10px;opacity:.6}.ls-hero-manage{width:100%;margin-top:8px}
+.ls-npc-compact-name{font-weight:600;font-size:14px;overflow-wrap:anywhere}.ls-npc-compact-sub{font-size:12px;opacity:.7}.ls-npc-compact-score{font-size:17px;font-weight:600;text-align:right;white-space:nowrap}
+.ls-npc-options .ls-npc-del-btn{position:static;width:auto;height:auto}
+.ls-panel-inner .ls-locked{padding:7px 10px;font-size:12px}
+@media(max-width:560px){.ls-panel-inner .ls-appearance .ls-row{flex-wrap:wrap}.ls-panel-inner .ls-palette-choice{min-height:52px}.ls-diary-part>.ls-pre{font-size:14px}.ls-panel-inner .ls-nav{position:relative!important;top:auto!important}}
 
 `;
 export function injectAutoStyles() {

@@ -1,6 +1,6 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, addToLog, reanchorSnapshots } from './config.js';
-import { _h2r }        from './heart.js';
+import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, addToLog, reanchorSnapshots, getChatId } from './config.js';
+import { appearanceColors, _h2r }        from './heart.js';
 import { autoSnapshot } from './state.js';
 import { updatePromptInjection } from './prompt.js';
 
@@ -709,7 +709,14 @@ export function saveGroupNpcs() {
   saveSettingsDebounced(); updatePromptInjection();
 }
 
+export function npcAvatarSource(npc){
+  const custom=String(npc?.avatarUrl||'');
+  if(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(custom)||/^https?:\/\//i.test(custom)||/^\/characters\//.test(custom))return custom;
+  const av=String(npc?.avatar||'');
+  return av&&av!=='none'?'/characters/'+encodeURIComponent(av):'';
+}
 export function renderGroupNpcs() {
+  document.dispatchEvent(new CustomEvent('ls-heroes-view'));
   const ct = document.getElementById('ls-group-list'); if (!ct) return;
   const npcs = groupNpcs();
   if (!npcs.length) { ct.innerHTML = '<div class="ls-group-empty"><i class="fa-solid fa-user-slash" style="margin-right:6px;"></i>Окружение пустое</div>'; return; }
@@ -717,16 +724,15 @@ export function renderGroupNpcs() {
   ct.innerHTML = npcs.map(npc => {
     const rt = RELATION_TYPES[npc.relationType||'neutral'] || RELATION_TYPES.neutral;
     const [r,g,b] = _h2r(rt.color);
-    const scoreColor = npc.score < 0 ? '#91b2d0' : '#ce91a4';
-    const avInner = npc.avatarUrl
-      ? `<img class="ls-npc-av-img" src="${escHtml(npc.avatarUrl)}" alt="" onerror="this.outerHTML='<div class=\\'ls-npc-av-ph\\'><i class=\\'fa-solid fa-user\\'></i></div>'">`
-      : `<div class="ls-npc-av-ph"><i class="fa-solid fa-user"></i></div>`;
+    const palette=appearanceColors(),scoreColor=npc.score<0?palette.blue:palette.rose;
+    const avatar=npcAvatarSource(npc);
+    const avInner=avatar?`<img class="ls-npc-av-img" src="${escHtml(avatar)}" alt="" onerror="this.style.display='none'">`:'<div class="ls-npc-av-ph"><i class="fa-solid fa-user"></i></div>';
     const rtBtns = Object.entries(RELATION_TYPES).map(([k,v]) => {
       return `<span class="ls-npc-rt-btn ls-rt-${k}${npc.relationType===k?' ls-rt-active':''}" data-nid="${npc.id}" data-rt="${k}" title="${v.label}" style="color:${v.color}"><i class="fa-solid ${v.icon||'fa-heart'}"></i></span>`;
     }).join('');
     const isNeg = npc.score < 0;
-    const barBaseColor = isNeg ? '#91b2d0' : '#ce91a4';
-    const barDeepColor = isNeg ? '#627f9d' : '#a65f78';
+    const barBaseColor=scoreColor;
+    const barDeepColor=scoreColor;
     const [br,bg,bb] = _h2r(barBaseColor);
     const [dr,dg,db] = _h2r(barDeepColor);
     let barHTML;
@@ -743,7 +749,13 @@ export function renderGroupNpcs() {
           ${avInner}<div class="ls-npc-av-overlay"><i class="fa-solid fa-camera"></i></div>
         </div>
         <div class="ls-npc-body">
-          <div class="ls-npc-names">
+          <div class="ls-npc-compact-name">${escHtml(npc.name||'NPC')}</div>
+          <div class="ls-npc-compact-sub">${escHtml(rt.label)}</div>
+        </div>
+        <div class="ls-npc-compact-score" style="color:${scoreColor}">${escHtml(String(npc.score))}<small>/${escHtml(String(npc.maxScore))}</small></div>
+      </div>
+      <div class="ls-npc-bar-wrap">${barHTML}</div>
+      <details class="ls-fold ls-npc-options" data-nid="${escHtml(npc.id)}"${openIds.has(String(npc.id))?' open':''}><summary>Параметры персонажа</summary><div class="ls-npc-fields">          <div class="ls-npc-names">
             <input class="ls-npc-name" type="text" value="${escHtml(npc.name)}" data-nid="${npc.id}" placeholder="Имя...">
             <input class="ls-npc-name-en" type="text" value="${escHtml(npc.nameEn||npc.name)}" data-nid="${npc.id}" placeholder="EN name" title="Имя для инжекта в промпт (англ.)">
           </div>
@@ -759,11 +771,7 @@ export function renderGroupNpcs() {
               <button class="menu_button ls-npc-adj-btn ls-npc-inc" data-nid="${npc.id}"><i class="fa-solid fa-plus"></i></button>
             </div>
           </div>
-        </div>
-        <button class="menu_button ls-npc-del-btn" data-nid="${npc.id}" title="Убрать из окружения"><i class="fa-solid fa-xmark"></i></button>
-      </div>
-      <div class="ls-npc-bar-wrap">${barHTML}</div>
-      <details class="ls-fold ls-npc-options" data-nid="${escHtml(npc.id)}"${openIds.has(String(npc.id))?' open':''}><summary>Параметры персонажа</summary><div class="ls-npc-fields">
+<div class="ls-actions"><button class="menu_button ls-npc-del-btn" data-nid="${npc.id}" title="Убрать из окружения"><i class="fa-solid fa-xmark"></i> Убрать</button></div>
         ${npc.fromLorebook ? `<label class="ls-npc-lb-toggle" title="Описание уже есть в лорбуке — повторный инжект не нужен">
           <input type="checkbox" class="ls-npc-skip-desc" data-nid="${npc.id}" ${npc.skipDescInject?'checked':''}>
           <span style="font-size:10px;opacity:.55;"><i class="fa-solid fa-book" style="margin-right:3px;color:#a78bfa;"></i>Описание из лорбука — не дублировать в промпт</span>
@@ -809,13 +817,25 @@ function bindGroupNpcEvents() {
   $(ct).off('click','.ls-npc-dec').on('click','.ls-npc-dec', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.max(n.score-1,MIN_SCORE); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-del-btn').on('click','.ls-npc-del-btn', function() { const d=chatLoveData(); d.groupNpcs=(d.groupNpcs||[]).filter(n=>n.id!==this.dataset.nid); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-av-click').on('click','.ls-npc-av-click', function() {
-    const nid = this.dataset.nid;
+    const nid = this.dataset.nid,chatId=getChatId();
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = () => {
-      const file = inp.files?.[0]; if (!file) return;
-      const reader = new FileReader();
-      reader.onload = e => { const n=groupNpcs().find(x=>x.id===nid); if(!n) return; n.avatarUrl=e.target.result; save(); renderGroupNpcs(); };
-      reader.readAsDataURL(file);
+      const file=inp.files?.[0];if(!file)return;
+      if(!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)||file.size>12*1024*1024){toast('warning','Выбери PNG, JPEG, WebP или GIF до 12 МБ');return;}
+      const url=URL.createObjectURL(file),img=new Image();
+      img.onload=()=>{
+        try{
+          if(getChatId()!==chatId)return;
+          const n=groupNpcs().find(x=>x.id===nid);if(!n)return;
+          const canvas=document.createElement('canvas'),s=Math.min(1,256/Math.max(img.naturalWidth,img.naturalHeight));
+          canvas.width=Math.max(1,Math.round(img.naturalWidth*s));canvas.height=Math.max(1,Math.round(img.naturalHeight*s));
+          canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+          n.avatarUrl=canvas.toDataURL('image/webp',.86);save();renderGroupNpcs();
+
+        }catch{toast('warning','Не удалось сохранить аватар');}finally{URL.revokeObjectURL(url);}
+      };
+      img.onerror=()=>{URL.revokeObjectURL(url);toast('warning','Не удалось открыть изображение');};
+      img.src=url;
     };
     inp.click();
   });

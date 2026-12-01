@@ -1,6 +1,6 @@
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, defaultSettings, escHtml, getActiveInterp, toast, addToLog, roundScore, fmtScore, addScar, getActiveScars, getScoreHistory, getCurrentRoute, reanchorSnapshots, getCharKey, getCharName, getCharProfile, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
-import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r } from './heart.js';
+import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance } from './heart.js';
 import { updatePromptInjection, buildPrompt }            from './prompt.js';
 import { savePreset, importPresetFromJSON, exportPresetJSON, deletePreset, loadPresetUI, autoSnapshot, saveCharProfile, deleteCharProfile, applyCharProfileToCurrentChat } from './state.js';
 import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, onGenerateClick, onGenerateEventsClick, onGenerateRoutesClick, onAnalyzeClick, getConnectionProfiles, autoRegenAll, showAutoRegenStatus, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds } from './ai.js';
@@ -540,6 +540,7 @@ export function settingsPanelHTML() {
   const overviewContent = `
     <div class="ls-row"><label class="checkbox_label" for="ls-enabled"><input type="checkbox" id="ls-enabled"><span>Включено</span></label></div>
     <div id="ls-auto-wizard"></div>
+    <div id="ls-overview-heroes"></div>
     <div id="ls-auto-overview" class="ls-show-auto"></div>
     <details class="ls-fold"><summary><i class="fa-solid fa-sliders"></i> Изменить очки</summary><div class="ls-row">
       <span style="font-size:12px;opacity:.6;">Очки:</span>
@@ -592,7 +593,14 @@ export function settingsPanelHTML() {
       ${modCard('ls-momentum-enabled','#9a7bd6','fa-water','Импульс','Эхо после крупного сдвига', (c.momentumEnabled!==false), momentumBody)}
     </div>
     </div>
-    <div class="ls-section-title">Вид и инжект</div>
+    <details class="ls-fold ls-appearance" id="ls-appearance-panel" open><summary><i class="fa-solid fa-palette"></i> Внешний вид</summary>
+    <div class="ls-palette-grid" role="group" aria-label="Палитра">
+      ${[['pastel','Нежная'],['dark','Тёмная'],['classic','Классическая']].map(([key,label])=>{const p=appearanceColors(key);return `<button type="button" class="ls-palette-choice${appearancePalette()===key?' on':''}" data-ls-palette="${key}" aria-pressed="${appearancePalette()===key}"><span class="ls-palette-dots">${[p.rose,p.blue,p.sage,p.sand].map(v=>`<i style="background:${v}"></i>`).join('')}</span><span>${label}</span></button>`;}).join('')}
+    </div>
+    <div class="ls-look-toggles">
+      <label class="ls-look-toggle"><i class="fa-solid fa-heart"></i><span>Сердечко в чате</span><input type="checkbox" id="ls-widget-visible"${c.widgetVisible!==false?' checked':''}></label>
+      <label class="ls-look-toggle"><i class="fa-solid fa-sun"></i><span>Свечение</span><input type="checkbox" id="ls-widget-glow"${c.widgetGlow!==false?' checked':''}></label>
+    </div>
     <div class="ls-row">
       <span style="font-size:12px;opacity:.6;white-space:nowrap;">Размер:</span>
       <input type="range" id="ls-size" min="36" max="128" step="4" class="ls-size-slider" style="flex:1;">
@@ -604,11 +612,13 @@ export function settingsPanelHTML() {
       <label class="checkbox_label" style="margin:0;gap:5px;"><input type="radio" name="ls-heart-style" value="svg"${heartStyleSvgChecked}> <span>Заливка</span></label>
       <label class="checkbox_label" style="margin:0;gap:5px;"><input type="radio" name="ls-heart-style" value="blur"${heartStyleBlurChecked}> <span>Размытое</span></label>
     </div>
-    <div class="ls-row" style="gap:14px;">
+    <div class="ls-row ls-look-flags" style="gap:8px;">
       <label class="checkbox_label" style="margin:0;gap:5px;"><input type="checkbox" id="ls-show-trend"${c.showTrend!==false?' checked':''}> <span>Стрелка тренда</span></label>
       <label class="checkbox_label" style="margin:0;gap:5px;"><input type="checkbox" id="ls-show-sparkline"${c.showSparkline!==false?' checked':''}> <span>График истории</span></label>
     </div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-open-dblclick"><input type="checkbox" id="ls-open-dblclick"${c.openOnDblClick!==false?' checked':''}><span><i class="fa-solid fa-hand-pointer" style="margin-right:6px;opacity:.85;"></i>Двойной тап по сердечку открывает панель</span></label></div>
+    <div class="ls-row"><label class="checkbox_label" for="ls-open-dblclick"><input type="checkbox" id="ls-open-dblclick"${c.openOnDblClick!==false?' checked':''}><span><i class="fa-solid fa-hand-pointer" style="margin-right:6px;opacity:.85;"></i>Открывать двойным тапом</span></label></div>
+    </details>
+    <details class="ls-fold ls-inject-options"><summary><i class="fa-solid fa-code"></i> Инжект</summary>
     <div class="ls-hide-auto">
     <div class="ls-row" style="gap:6px;align-items:center;">
       <span style="font-size:12px;opacity:.6;white-space:nowrap;">Тон инжекта:</span>
@@ -642,7 +652,7 @@ export function settingsPanelHTML() {
       <span style="font-size:12px;opacity:.75;">постах</span></div>
     <div class="ls-row"><label class="checkbox_label" for="ls-score-reason"><input type="checkbox" id="ls-score-reason"><span><i class="fa-solid fa-comment-dots" style="margin-right:6px;opacity:.85;"></i>Обоснование в логе (AI пишет причину к счёту)</span></label></div>
     <div class="ls-row"><label class="checkbox_label" for="ls-quiet-scoring"><input type="checkbox" id="ls-quiet-scoring"><span><i class="fa-solid fa-volume-xmark" style="margin-right:6px;opacity:.85;"></i>Тихий подсчёт (не засорять размышления модели)</span></label></div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-restore-stream-tag"><input type="checkbox" id="ls-restore-stream-tag"><span><i class="fa-solid fa-rotate-left" style="margin-right:6px;opacity:.85;"></i>Вернуть тег из стрима, если его вырезало после генерации</span></label></div></div>`;
+    <div class="ls-row"><label class="checkbox_label" for="ls-restore-stream-tag"><input type="checkbox" id="ls-restore-stream-tag"><span><i class="fa-solid fa-rotate-left" style="margin-right:6px;opacity:.85;"></i>Вернуть потерянный тег из стрима</span></label></div></div></details>`;
 
   const rulesContent = `
     <div class="ls-section-title" style="margin-top:0;">Правила изменения</div>
@@ -1007,9 +1017,9 @@ export function renderHeaderDash() {
   const num = document.getElementById('ls-dash-num'); if (num) num.textContent = fmtScore(d.score);
   const den = document.getElementById('ls-dash-den'); if (den) den.textContent = '/'+d.maxScore;
   const heart = document.getElementById('ls-dash-heart');
-  if (heart) heart.style.setProperty('--ls-dash-col', d.score < 0 ? (d.relationType==='hostile' ? '#0a8c3a' : '#4ec900') : rt.color);
+  if (heart) heart.style.setProperty('--ls-dash-col',paletteHeartColor(d.score,d.maxScore,d.relationType)|| (d.score<0?'#4ec900':rt.color));
   const chip = document.getElementById('ls-dash-chip');
-  if (chip) { chip.innerHTML = '<i class="fa-solid '+(rt.icon||'fa-heart')+'"></i> '+escHtml(rt.label); chip.style.color = rt.color; }
+  if (chip) { chip.innerHTML = '<i class="fa-solid '+(rt.icon||'fa-heart')+'"></i> '+escHtml(rt.label); chip.style.color = paletteHeartColor(d.score,d.maxScore,d.relationType)||rt.color; }
   const pts = getScoreHistory(d, 14);
   const tr = document.getElementById('ls-dash-trend');
   if (tr) {
@@ -1400,6 +1410,10 @@ export function syncUI() {
   const _rtd = d.relationType || 'neutral';
   document.querySelectorAll('.ls-rel-type-btn').forEach(b => b.classList.toggle('ls-rt-active', b.dataset.rt === _rtd));
   const _rtlbl = el('ls-rt-label'); if (_rtlbl) _rtlbl.textContent = RELATION_TYPES[_rtd]?.label || '';
+  applyAppearance();
+  const glow=el('ls-widget-glow'),visible=el('ls-widget-visible');
+  if(glow)glow.checked=c.widgetGlow!==false;if(visible)visible.checked=c.widgetVisible!==false;
+  document.querySelectorAll('[data-ls-palette]').forEach(b=>{const on=b.dataset.lsPalette===appearancePalette();b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
   const hsStyle = c.heartStyle || 'svg';
   document.querySelectorAll('input[name="ls-heart-style"]').forEach(r => r.checked = (r.value === hsStyle));
   const asEn = el('ls-autosuggest-enabled');  if (asEn)  asEn.checked = c.autoSuggestEnabled || false;
@@ -1527,6 +1541,12 @@ export function bindMainEvents() {
   $('#ls-momentum-turns').off('change').on('change', function(){ cfg().momentumTurns=Math.max(1, parseInt(this.value)||2); saveSettingsDebounced(); });
   $('#ls-routes-enabled').off('change').on('change', function(){ cfg().routesEnabled=this.checked; const b=document.getElementById('ls-routes-container'); if(b) b.style.display=this.checked?'':'none'; saveSettingsDebounced(); updatePromptInjection(); renderRoutes(); renderChanges(); toast('info', this.checked?'🛤 Маршруты включены':'Маршруты выключены'); });
   $(document).off('click','#ls-log-clear').on('click','#ls-log-clear', () => { const d=loveData(); d.scoreLog=[]; reanchorSnapshots(d,{clearLog:true}); saveSettingsDebounced(); renderScoreLog(); });
+  $(document).off('click.lslook','[data-ls-palette]').on('click.lslook','[data-ls-palette]',function(){
+    cfg().appearancePalette=appearancePalette(this.dataset.lsPalette);saveSettingsDebounced();syncUI();
+  });
+  $(document).off('change.lslook','#ls-widget-glow,#ls-widget-visible').on('change.lslook','#ls-widget-glow,#ls-widget-visible',function(){
+    cfg()[this.id==='ls-widget-glow'?'widgetGlow':'widgetVisible']=this.checked;saveSettingsDebounced();applyAppearance();refreshWidget();
+  });
   $(document).off('input','#ls-size').on('input','#ls-size', function() {
     const sz=parseInt(this.value), lb=document.getElementById('ls-size-label'); if(lb) lb.textContent=sz+'px';
     applyWidgetSize(sz); cfg().widgetSize=sz; saveSettingsDebounced(); refreshWidget();

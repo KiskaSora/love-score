@@ -64,6 +64,11 @@ const meterNumber = v => {
   return typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10?Math.round(v*10)/10:undefined;
 };
 const tensionText = v => typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,180):undefined;
+export function diaryFields(value={}){
+  const tags=Array.isArray(value?.emotionTags)?[...new Set(value.emotionTags.filter(v=>typeof v==='string').map(v=>v.replace(/\s+/g,' ').trim().slice(0,36)).filter(Boolean))].slice(0,4):undefined;
+  const short=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):undefined;
+  return {emotionTags:tags,whatChanged:short(value?.whatChanged,180),secretThought:short(value?.secretThought,240)};
+}
 // A missing optional field is not zero. Keep the last known value; limit new changes
 // to the same pacing window, independently of the three score-driving dimensions.
 export function emotionState(previous={},next={},step=0.6){
@@ -100,7 +105,7 @@ export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
   const next=typeof value.next==='string'?normalize(value.next).slice(0,200):'';
   return {...value,breakthrough,evidence:breakthrough?evidence:'',delta:Math.round(Math.max(-capDown,Math.min(cap,value.delta))*10)/10,
     reason:value.reason.replace(/[\[\]\r\n:]/g,' ').slice(0,100),memory:value.memory.trim(),
-    meters:Object.keys(meters).length?meters:undefined,tension:tensionText(value.tension),next,
+    meters:Object.keys(meters).length?meters:undefined,tension:tensionText(value.tension),...diaryFields(value),next,
     summary:typeof value.summary==='string'?normalize(value.summary).slice(0,240):'',
     boundaryEvidence:evidence.length>=12&&normalize(source).includes(evidence)?evidence:'',
     boundaryChange:['hold','earned','restrict'].includes(value.boundaryChange)?value.boundaryChange:'hold',
@@ -319,6 +324,7 @@ export function importState(value, { draft = false, warnings = [] } = {}) {
     else if(draft)warnings.push('Внутреннее противоречие: поле оставлено пустым');
     else throw Error('Некорректное внутреннее противоречие');
   }
+  Object.assign(state,diaryFields(value));
   return state;
 }
 

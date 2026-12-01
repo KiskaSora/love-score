@@ -3,6 +3,33 @@ import { cfg, loveData, RELATION_TYPES, escHtml, getActiveInterp, fmtScore, getT
 import { tr as i18nTr } from './i18n.js';
 import { autoStage, autoStageOn } from './autostage.js';
 
+
+export const APPEARANCE_PALETTES = Object.freeze({
+  pastel:{rose:'#ce91a4',blue:'#91b2d0',sage:'#b5c8a9',sand:'#d5b698',muted:'#a1a8b4'},
+  dark:{rose:'#a96579',blue:'#7794b1',sage:'#849d79',sand:'#b38f70',muted:'#858c9b'},
+  classic:{rose:'#ff4466',blue:'#5b8fd6',sage:'#69d66b',sand:'#e8923a',muted:'#a1a8b4'}
+});
+export function appearancePalette(value=cfg().appearancePalette){
+  return Object.hasOwn(APPEARANCE_PALETTES,value)?value:'pastel';
+}
+export function appearanceColors(value=cfg().appearancePalette){return APPEARANCE_PALETTES[appearancePalette(value)];}
+export function applyAppearance(){
+  const c=cfg(),root=document.documentElement,p=appearancePalette();
+  root.dataset.lsPalette=p;
+  root.classList.toggle('ls-no-glow',c.widgetGlow===false);
+}
+export function paletteHeartColor(score,max,rt='neutral',value=cfg().appearancePalette,automatic=autoStageOn(cfg())){
+  const p=appearancePalette(value),colors=appearanceColors(p);
+  if(p==='classic'&&!automatic)return null; // original type colors in classic mode
+  if(automatic){
+    const id=autoStage(score,max).id;
+    const map={tense:'muted',meet:'blue',watch:'sage',near:'sand',trust:'rose',bond:'rose',intimate:'rose'};
+    return p==='pastel'?autoStage(score,max).color:colors[map[id]];
+  }
+  if(score<0)return colors.blue;
+  return colors[({friendship:'blue',family:'sage',platonic:'sage',rival:'sand',neutral:'muted',hostile:'blue'})[rt]||'rose'];
+}
+
 // ─── Цветовые хелперы ────────────────────────────────────────────────────────
 export function _h2r(hex) {
   const h = hex.replace('#','');
@@ -15,7 +42,7 @@ export function _lerpHex(a, b, t) {
 
 // ─── Цвета сердца (SVG стиль) ─────────────────────────────────────────────────
 export function heartColor(score, max, rt='neutral') {
-  if (autoStageOn(cfg())) return autoStage(score, max).color;   // авто-режим: цвет по стадии
+  const themed=paletteHeartColor(score,max,rt);if(themed)return themed;
   const _t = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
   const r  = Math.max(0, Math.min(1, Math.abs(score) / (score >= 0 ? max : 100)));
   if (score >= 0) {
@@ -30,7 +57,7 @@ export function heartColor(score, max, rt='neutral') {
 }
 
 export function heartStroke(score, rt='neutral') {
-  if (autoStageOn(cfg())) { const [ar,ag,ab] = _h2r(autoStage(score, loveData().maxScore || 100).color); return `rgba(${ar},${ag},${ab},.55)`; }
+  const themed=paletteHeartColor(score,loveData().maxScore||100,rt);if(themed){const [ar,ag,ab]=_h2r(themed);return `rgba(${ar},${ag},${ab},.55)`;}
   if (score >= 0) {
     const r = Math.max(0, Math.min(1, score / (loveData().maxScore || 100)));
     if (r < 0.15) return 'rgba(200,200,200,.35)';
@@ -45,7 +72,7 @@ export function heartStroke(score, rt='neutral') {
 
 // ─── Цвета сердца (Blur стиль) ────────────────────────────────────────────────
 export function heartColorRgba(score, max, rt='neutral') {
-  if (autoStageOn(cfg())) { const [ar,ag,ab] = _h2r(autoStage(score, max).color); return `rgba(${ar},${ag},${ab},${0.15 + Math.max(0, Math.min(1, Math.abs(score) / max)) * 0.85})`; }
+  const themed=paletteHeartColor(score,max,rt);if(themed){const [ar,ag,ab]=_h2r(themed);return `rgba(${ar},${ag},${ab},${0.15+Math.max(0,Math.min(1,Math.abs(score)/(score<0?100:Math.max(1,max))))*.85})`;}
   const t     = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
   const ratio = Math.max(0, Math.min(1, Math.abs(score) / (score >= 0 ? max : 100)));
   if (rt === 'hostile') {
@@ -140,7 +167,8 @@ export function clamp(val, lo, hi) { return Math.max(lo, Math.min(hi, val)); }
 export function updateWidgetGlow(rt, isNeg) {
   const c = cfg(), d = loveData();
   let r, g, b;
-  if (autoStageOn(c)) { [r,g,b] = _h2r(autoStage(d.score, d.maxScore || 100).color); }
+  const themed=paletteHeartColor(d.score,d.maxScore||100,rt);
+  if(themed){[r,g,b]=_h2r(themed);}
   else if (isNeg) { [r,g,b] = [60,220,60]; }
   else { [r,g,b] = _h2r((RELATION_TYPES[rt] || RELATION_TYPES.neutral).color); }
   // Hardcore: тепло проявляется только с ростом счёта — внизу холодная сталь
@@ -158,6 +186,7 @@ export function updateWidgetGlow(rt, isNeg) {
 export function _renderWidgetContent(w) {
   if (!w) return;
   const d = loveData(), c = cfg();
+  applyAppearance();
   const style = c.heartStyle || 'svg';
   if (style === 'blur') {
     w.innerHTML = buildBlurHeart(d.score, d.maxScore, d.relationType || 'neutral');
@@ -271,7 +300,7 @@ export function createWidget(onActivate) {
   if (document.getElementById('ls-widget') || !document.body) return;
   const d = loveData(), c = cfg();
   const w = document.createElement('div'); w.id = 'ls-widget';
-  w.style.display = c.isEnabled ? 'block' : 'none';
+  w.style.display = c.isEnabled && c.widgetVisible!==false ? 'block' : 'none';
   _renderWidgetContent(w);
   document.body.appendChild(w);
   const sz = c.widgetSize || 64; applyWidgetSize(sz);
@@ -285,7 +314,7 @@ export function refreshWidget() {
   const c = cfg();
   let w = document.getElementById('ls-widget');
   if (!w) { createWidget(); w = document.getElementById('ls-widget'); if (!w) return; }  // виджет снесло из DOM — вернуть
-  w.style.display = c.isEnabled ? 'block' : 'none';
+  w.style.display = c.isEnabled && c.widgetVisible!==false ? 'block' : 'none';
   _renderWidgetContent(w);
 }
 
