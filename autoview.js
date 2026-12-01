@@ -3,8 +3,8 @@
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getChatId, getNativeGroup, toast, escHtml, RELATION_TYPES } from './config.js';
 import { getConnectionProfiles, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen, npcAvatarSource } from './ai.js';
-import { autoModeActive, forceAutoProfile, previewAutoReview, suggestMaxScore, getAutoReviewStatus } from './slowburn-observer.js';
-import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply } from './slowburn-core.js';
+import { autoModeActive, forceAutoProfile, previewAutoReview, suggestMaxScore, getAutoReviewStatus, reviewGroupDiary, groupDiaryTargets, isGroupDiaryBusy } from './slowburn-observer.js';
+import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply, groupDiaryStates, GROUP_DIARY_LIMIT } from './slowburn-core.js';
 import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction } from './historyview.js';
 import { relationshipSettingsHTML, captureRelationshipInput, changeRelationshipSelection, handleRelationshipAction } from './relationshipview.js';
 import { autoStage, AUTO_STAGES, stagePoint } from './autostage.js';
@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.19';
+const EXT_VERSION = '1.17.0-beta.20';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -149,8 +149,8 @@ function renderAutoCard() {
   if (bl) {
     const on = c.autoSlowBurn === true;
     const why = !on ? '' : !c.isEnabled ? 'Love Score выключен (галочка «Включено» на вкладке «Обзор»).'
-      : getNativeGroup() ? 'В группе работают отдельные очки героев. Эмоциональный AI-пересмотр пока доступен только в одиночных чатах.'
-      : c.groupMode ? 'Окружение: отдельные очки NPC. Автоматический эмоциональный пересмотр пока недоступен.' : '';
+      : getNativeGroup() ? 'В группе: личные очки и ручной анализ героев в Обзоре.'
+      : c.groupMode ? 'Окружение: личные очки NPC и ручной анализ героев в Обзоре.' : '';
     bl.innerHTML = why ? `<div class="ls-retry">${ico('fa-triangle-exclamation', 'color:#e8923a')} <b>Авто-режим включён, но не работает.</b><div class="ls-hint" style="margin:4px 0">${why}</div>${c.isEnabled && c.groupMode && !getNativeGroup() ? `<button type="button" class="menu_button" data-ls-act="group-off">${ico('fa-users-slash')} Выключить режим окружения</button>` : ''}</div>` : '';
   }
   const pf = $id('ls-auto-prefill'); if (pf) pf.checked = c.autoPrefill === true;
@@ -395,17 +395,39 @@ export function autoviewDash() {
   const heart = $id('ls-dash-heart'); if (heart) heart.style.setProperty('--ls-dash-col',paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color);
 }
 
+
+let heroChat=null,heroSelected=new Set();
 function renderOverviewHeroes(){
   const host=$id('ls-overview-heroes');if(!host)return;
-  const d=chatLoveData(),g=getNativeGroup();
+  const d=chatLoveData(),g=getNativeGroup(),id=getChatId();
+  if(heroChat!==id){heroChat=id;heroSelected=new Set();}
   if(!g&&!cfg().groupMode){host.innerHTML='';return;}
-  const npcs=(d.groupNpcs||[]).filter(n=>!g||g.members.some(m=>m.avatar===n.avatar));
+  const npcs=groupDiaryTargets(d),states=groupDiaryStates(d,chatArr(),npcs),busy=isGroupDiaryBusy(d);
+  heroSelected=new Set([...heroSelected].filter(x=>npcs.some(n=>String(n.id)===x)));
+  const opened=new Set([...host.querySelectorAll('details[data-nid][open]')].map(e=>e.dataset.nid));
+  const analysisOpen=host.querySelector('.ls-hero-analysis')?.open;
+  const meter=(r,k,label,col)=>{
+    const v=r?.meters?.[k],known=typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10;
+    return `<div class="ls-dossier-meter" style="--ls-meter-color:var(--ls-${col})"><div class="ls-meter-caption"><span>${label}</span><b>${known?Math.round(v*10)+'%':'—'}</b></div><div class="ls-meter-track"><span style="width:${known?v*10:0}%"></span></div></div>`;
+  };
+  const part=(title,v)=>v?`<div class="ls-diary-part"><small>${title}</small><div class="ls-pre">${escHtml(v)}</div></div>`:'';
   host.innerHTML=`<section class="ls-dossier ls-hero-list"><div class="ls-dossier-heading"><span class="ls-dossier-icon">${ico('fa-users')}</span><h3>Персонажи</h3><span class="ls-hero-count">${npcs.length}</span></div>
     ${npcs.length?npcs.map(n=>{
-      const av=npcAvatarSource(n),score=Number(n.score)||0,max=Math.max(1,Number(n.maxScore)||100),pct=Math.min(100,Math.abs(score)/(score<0?100:max)*100),rt=RELATION_TYPES[n.relationType]||RELATION_TYPES.neutral;
-      return `<button type="button" class="ls-hero-row" data-ls-act="hero-open" data-nid="${escHtml(n.id)}"><span class="ls-hero-avatar">${ico('fa-user')}${av?`<img src="${escHtml(av)}" alt="" onerror="this.style.display='none'">`:''}</span><span class="ls-hero-info"><b>${escHtml(n.name||'NPC')}</b><small>${escHtml(rt.label)}</small><span class="ls-hero-bar"><i style="width:${pct}%;background:var(--ls-${score<0?'blue':'rose'})"></i></span></span><strong style="color:var(--ls-${score<0?'blue':'rose'})">${escHtml(String(score))}<small>/${max}</small></strong>${ico('fa-chevron-right')}</button>`;
+      const av=npcAvatarSource(n),score=Number(n.score)||0,max=Math.max(1,Number(n.maxScore)||100),pct=Math.min(100,Math.abs(score)/(score<0?100:max)*100),rt=RELATION_TYPES[n.relationType]||RELATION_TYPES.neutral,r=states.get(n.id);
+      return `<details class="ls-hero-diary" data-nid="${escHtml(n.id)}"${opened.has(String(n.id))?' open':''}><summary class="ls-hero-row"><span class="ls-hero-avatar">${ico('fa-user')}${av?`<img src="${escHtml(av)}" alt="" onerror="this.style.display='none'">`:''}</span><span class="ls-hero-info"><b>${escHtml(n.name||'NPC')}</b><small>${escHtml(rt.label)}</small><span class="ls-hero-bar"><i style="width:${pct}%;background:var(--ls-${score<0?'blue':'rose'})"></i></span></span><strong style="color:var(--ls-${score<0?'blue':'rose'})">${escHtml(String(score))}<small>/${max}</small></strong>${ico('fa-chevron-down')}</summary>
+      <div class="ls-hero-diary-body">${r?`<div class="ls-dossier-meters">${meter(r,'liking','Симпатия','rose')}${meter(r,'trust','Доверие','blue')}${meter(r,'attraction','Притяжение','sand')}${meter(r,'attachment','Привязанность','sage')}</div>${part('Между вами сейчас',r.summary)}<details class="ls-fold"><summary>Подробнее об отношениях</summary>${part('Внутреннее противоречие',r.tension)}${part('Что изменилось',r.whatChanged)}${part('Память',r.memory)}${part('Личный барьер',r.barrier)}${part('Возможный следующий шаг',r.next)}${r.emotionTags?.length?`<div class="ls-chips">${r.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div>`:''}${r.secretThought?`<details class="ls-fold"><summary>${ico('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(r.secretThought)}</div></details>`:''}</details>`:'<div class="ls-hint">Эмоции пока не оценены.</div>'}
+      <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="hero-review-one" data-nid="${escHtml(n.id)}"${busy?' disabled':''}>${ico('fa-wand-magic-sparkles')} Анализ (AI)</button><button type="button" class="menu_button" data-ls-act="hero-open" data-nid="${escHtml(n.id)}">${ico('fa-sliders')} Параметры</button></div></div></details>`;
     }).join(''):'<div class="ls-hint">Пока нет персонажей</div>'}
+    ${npcs.length?`<details class="ls-fold ls-hero-analysis"${analysisOpen?' open':''}><summary>${ico('fa-wand-magic-sparkles')} Анализ нескольких героев</summary><div class="ls-hint">Выбери до 6 героев. Очки не изменятся.</div><div class="ls-hero-selection">${npcs.map(n=>`<label class="checkbox_label"><input type="checkbox" class="ls-hero-select" value="${escHtml(n.id)}"${heroSelected.has(String(n.id))?' checked':''}${busy?' disabled':''}> <span>${escHtml(n.name)}</span></label>`).join('')}</div><button type="button" class="menu_button ls-hero-manage" data-ls-act="hero-review-batch"${busy||!heroSelected.size||heroSelected.size>GROUP_DIARY_LIMIT?' disabled':''}>${busy?'Анализ…':'Анализ (AI) · '+heroSelected.size+'/'+GROUP_DIARY_LIMIT}</button></details>`:''}
     <button class="menu_button ls-hero-manage" type="button" data-ls-act="heroes-manage">${ico('fa-user-gear')} Управление персонажами</button></section>`;
+}
+async function runHeroReview(ids){
+  if(isGroupDiaryBusy())return;
+  try{
+    const r=await reviewGroupDiary(ids);
+    toast('success','Обновлено: '+r.updated+'/'+r.total+' героев');
+  }catch(e){toast('warning',String(e.message||e));}
+  finally{saveSettingsDebounced();updatePromptInjection();autoviewSync();}
 }
  // ─── Общая перерисовка ────────────────────────────────────────────────────────
 export function autoviewSync() {
@@ -450,6 +472,7 @@ function onClick(e) {
   const c = cfg(), d = chatLoveData(), act = b.dataset.lsAct;
   if (act === 'inject-refresh') { updatePromptInjection(); autoviewSync(); return; }
   if (act === 'inject-copy') { const text=getCurrentInjection()?.text; if(text)copyText(text).then(ok=>toast(ok?'success':'warning',ok?'Инжект скопирован':'Не удалось скопировать')); return; }
+  if(act==='hero-review-one'||act==='hero-review-batch'){runHeroReview(act==='hero-review-one'?[b.dataset.nid]:[...heroSelected]);return;}
   if(act==='hero-open'||act==='heroes-manage'){
     document.querySelector('.ls-nav-tab[data-tab="group"]')?.click();
     if(act==='hero-open'){const id=b.dataset.nid;setTimeout(()=>{const card=[...document.querySelectorAll('.ls-npc-card')].find(e=>e.dataset.nid===id);if(card){const details=card.querySelector('.ls-npc-options');if(details)details.open=true;card.scrollIntoView({block:'nearest'});}},100);}
@@ -541,6 +564,7 @@ export function bindAutoView() {
   });
   document.addEventListener('change', e => {
     if (changeRelationshipSelection(e.target)) return;
+    if(e.target?.classList?.contains('ls-hero-select')){const v=e.target.value;if(e.target.checked)heroSelected.add(v);else heroSelected.delete(v);const b=document.querySelector('[data-ls-act="hero-review-batch"]');if(b){b.disabled=!heroSelected.size||heroSelected.size>GROUP_DIARY_LIMIT||isGroupDiaryBusy();b.textContent='Анализ (AI) · '+heroSelected.size+'/'+GROUP_DIARY_LIMIT;}return;}
     const id = e.target?.id;
     if(id==='ls-auto-interval'){ cfg().autoReviewInterval=reviewInterval(e.target.value); saveSettingsDebounced(); autoviewSync(); return; }
     if (id === 'ls-auto-prefill' || id === 'ls-auto-figspaces' || id === 'ls-auto-nothink') { cfg()[id === 'ls-auto-prefill' ? 'autoPrefill' : id === 'ls-auto-nothink' ? 'autoNoThink' : 'autoFigureSpaces'] = e.target.checked; saveSettingsDebounced(); return; }
@@ -887,6 +911,13 @@ const AUTO_CSS = `
 .ls-avatar-choice>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .ls-avatar-choice .ls-hero-avatar{width:32px;height:32px;border-radius:7px}
 @media(max-width:560px){.ls-dash-avatar{width:36px;height:36px}.ls-avatar-results{max-height:200px}}
+
+.ls-hero-diary>summary{list-style:none}.ls-hero-diary>summary::-webkit-details-marker{display:none}
+.ls-hero-diary[open]>summary>i:last-child{transform:rotate(180deg)}
+.ls-hero-diary-body{padding:10px 0 7px;border-bottom:1px solid var(--ls-line);min-width:0}
+.ls-hero-selection{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;padding:5px 0;max-height:180px;overflow:auto}
+.ls-hero-selection label{min-width:0;font-size:12px;overflow-wrap:anywhere}
+.ls-hero-diary-body .ls-actions>.menu_button{flex:1}
 
 `;
 export function injectAutoStyles() {

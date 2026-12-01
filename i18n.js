@@ -35,6 +35,13 @@ const CYR = /[А-Яа-яЁё]/;
 // ─── Словарь RU → EN ─────────────────────────────────────────────────────────
 // Ключ — точная русская строка (текст узла, значение атрибута или текст тоста).
 export const DICT = {
+  'Анализ нескольких героев': 'Review multiple characters',
+  'Выбери до 6 героев. Очки не изменятся.': 'Choose up to 6 characters. Scores stay unchanged.',
+  'Эмоции пока не оценены.': 'Emotions not assessed yet.',
+  'Анализ (AI)': 'Review (AI)',
+  'Анализ…': 'Reviewing…',
+  'В группе: личные очки и ручной анализ героев в Обзоре.': 'Group: individual scores and manual reviews in Overview.',
+  'Окружение: личные очки NPC и ручной анализ героев в Обзоре.': 'NPCs: individual scores and manual reviews in Overview.',
   'Выбрать аватар из таверны': 'Choose a Tavern avatar',
   'Поиск карточки…': 'Search cards…',
   'Поиск карточки': 'Search cards',

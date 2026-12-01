@@ -90,6 +90,65 @@ export function emotionCue(state={}){
   return 'Emotional state (independent, not consent): '+parts.join('; ')+(tension?(parts.length?'; ':'')+'tension: '+tension:'')+'. Express only through character-appropriate behavior; warmth can coexist with hurt, and attraction need not be acted on.';
 }
 
+
+// Group diary checkpoints are separate from scores and tied to the selected history.
+export const GROUP_DIARY_LIMIT=6;
+export function groupDiaryIdentity(n){
+  return JSON.stringify([String(n?.id||''),n?.avatar||'',n?.avatar?'':String(n?.name||'').trim(),n?.avatar?'':String(n?.nameEn||'').trim()]);
+}
+export function groupDiaryKey(chat,before=chat.length){
+  return branchKey(chat.slice(0,before).map(m=>({...m,name:JSON.stringify([m?.name,m?.original_avatar||''])})));
+}
+export function groupDiaryStates(d,chat,npcs=d?.groupNpcs||[]){
+  const out=new Map(),wanted=new Map(npcs.map(n=>[groupDiaryIdentity(n),n.id])),keys=new Map();
+  for(const cp of (Array.isArray(d?._groupDiary)?d._groupDiary:[]).slice(-24).reverse()){
+    if(!Number.isInteger(cp?.before)||cp.before<1||cp.before>chat.length||!Array.isArray(cp.states))continue;
+    if(!keys.has(cp.before))keys.set(cp.before,groupDiaryKey(chat,cp.before));
+    if(cp.contextKey!==keys.get(cp.before))continue;
+    for(const entry of cp.states){
+      const id=wanted.get(entry?.identity);
+      if(id!==undefined&&!out.has(id)&&entry.state&&typeof entry.state==='object')out.set(id,entry.state);
+    }
+  }
+  return out;
+}
+export function parseGroupDiary(raw,targets,previous=new Map(),step=.6){
+  const value=extractJson(raw);
+  if(!Array.isArray(value?.characters))throw Error('Некорректный анализ персонажей');
+  const results=[],seen=new Set(),allowed=new Map(targets.map(n=>[String(n.id),n]));
+  const short=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):undefined;
+  const counts=new Map();
+  for(const item of value.characters){const id=typeof item?.id==='string'?item.id:'';counts.set(id,(counts.get(id)||0)+1);}
+  for(const item of value.characters){
+    const id=typeof item?.id==='string'?item.id:'',n=allowed.get(id);
+    if(!n||seen.has(id)||counts.get(id)!==1||item.observed!==true||!short(item.summary,240))continue;
+    const prev=previous.get(n.id)||{},meters={};
+    const cap=Number.isFinite(step)?Math.max(0,step):.6;
+    for(const k of METER_KEYS){
+      const p=meterNumber(prev.meters?.[k]),v=meterNumber(item.meters?.[k]);
+      if(v===undefined){if(p!==undefined)meters[k]=p;continue;}
+      meters[k]=p===undefined?v:Math.round(Math.max(0,Math.min(10,Math.max(p-cap,Math.min(p+cap,v))))*10)/10;
+    }
+    const diary=diaryFields(item);
+    const state={summary:short(item.summary,240),meters,
+      memory:short(item.memory,800)||prev.memory||'',
+      allowed:short(item.allowed,180)??prev.allowed,
+      barrier:short(item.barrier,180)??prev.barrier,
+      next:short(item.next,160)??prev.next,
+      tension:short(item.tension,180)??prev.tension,
+      emotionTags:diary.emotionTags??prev.emotionTags,
+      whatChanged:diary.whatChanged,secretThought:diary.secretThought};
+    results.push({identity:groupDiaryIdentity(n),state});seen.add(id);
+  }
+  if(!results.length)throw Error('Нет подтверждённых оценок выбранных героев');
+  return results;
+}
+export function groupDiaryCue(state){
+  if(!state)return '';
+  const short=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'';
+  return [short(state.summary,160),emotionCue(state),state.allowed?'Established closeness: '+short(state.allowed,100):'',state.barrier?'Barrier: '+short(state.barrier,100):''].filter(Boolean).join(' ').slice(0,650);
+}
+
 export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
   const value = extractJson(raw);
   if (!value || !Number.isFinite(value.delta) || typeof value.breakthrough !== 'boolean'
