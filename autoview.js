@@ -295,9 +295,11 @@ function statusHtml() {
 }
 
 // ─── Лента оценок (с отметками правки / отката) ───────────────────────────────
-function renderAutoLog() {
+export function renderAutoLog() {
   const host = $id('ls-auto-log'); if (!host) return;
   const chat = chatArr(), items = [];
+  const olderOpen = !!host.querySelector('#ls-older-scores')?.open;
+  const reviewOpen = !!host.querySelector('#ls-review-log')?.open;
   const opened = new Set([...host.querySelectorAll('details.ls-reason-expand[open]')].map(e=>e.dataset.reasonKey));
   const reasonHTML=(reason,key)=>{
     const value=String(reason||'Модель не указала причину').trim()||'Модель не указала причину';
@@ -322,13 +324,13 @@ function renderAutoLog() {
       items.push(`<div class="ls-alog"><span class="ls-d z">${ico('fa-triangle-exclamation', 'color:#e8923a')}</span><div class="ls-alog-body"><p>Оценка не получена</p><div class="ls-alog-meta">${swTag}${idx}</div><small>Очки не начислены, текст остался как есть${why}</small></div></div>`);
     }
   }
-  const changes=(chatLoveData().scoreLog||[]).slice(0,30).map((e,i)=>{
+  const changes=(chatLoveData().scoreLog||[]).map((e,i)=>{
     const delta=Number(e.delta)||0,cls=delta>0?'up':delta<0?'dn':'z';
-    return `<div class="ls-alog"><span class="ls-d ${cls}">${escHtml((delta>0?'+':'')+String(delta))}</span><div class="ls-alog-body">${e.npcName?'<div class="ls-alog-name">'+escHtml(e.npcName)+'</div>':''}${reasonHTML(e.reason,'score-'+String(e.date||'')+'-'+String(e.npcId||'')+'-'+i)}<div class="ls-alog-meta"><small>${escHtml(e.date||'')}${e.manual?' · Вручную':''}</small></div></div></div>`;
+    return `<div class="ls-alog"><span class="ls-d ${cls}">${escHtml((delta>0?'+':'')+String(delta))}</span><div class="ls-alog-body">${e.npcName?'<div class="ls-alog-name">'+escHtml(e.npcName)+'</div>':''}${reasonHTML(e.reason,'score-'+String(e.date||'')+'-'+String(e.npcId||'')+'-'+i)}<div class="ls-alog-meta"><small>${escHtml(e.date||'')}${e.manual&&!/^вручную$/i.test(String(e.reason||'').trim())?' · Вручную':''}</small></div></div></div>`;
   });
-  host.innerHTML = `<div class="ls-section-title">История оценок</div><div class="ls-log-heading">Очки</div>`
-    + (changes.length?changes.join(''):'<div class="ls-hint">Пока нет изменений</div>')
-    + '<details class="ls-fold"><summary>Пересмотры AI</summary>'
+  host.innerHTML = (changes.length?changes.slice(0,30).join(''):'<div class="ls-hint">Пока нет изменений</div>')
+    + (changes.length>30?`<details class="ls-fold" id="ls-older-scores"${olderOpen?' open':''}><summary>Более ранние записи (${changes.length-30})</summary>${changes.slice(30).join('')}</details>`:'')
+    + `<details class="ls-fold" id="ls-review-log"${reviewOpen?' open':''}><summary>Пересмотры AI</summary>`
     + (items.length ? items.join('') : '<div class="ls-hint" style="opacity:.5">Пока нет оценок</div>')+'</details>'
     + `<details class="ls-fold"><summary>Как сохраняются оценки</summary><div class="ls-hint">При смене свайпа или удалении поста очки откатываются.</div></details>`;
 }
