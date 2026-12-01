@@ -13,8 +13,8 @@ const area=(id,label,value,limit)=>`<label for="${id}">${label}</label><textarea
 
 export function relationshipSettingsHTML(){
  resetChat();const d=chatLoveData(),spec=relationshipSpec(d),band=negativeBand(d.score,initialColdStart(d));
- let h=`<div class="ls-pbox"><h4><i class="fa-solid fa-link"></i> Связь и отношение</h4><div class="ls-chips"><span class="ls-chip">${escHtml(relationshipLabel(spec))}</span>${spec.states.map(s=>`<span class="ls-chip">${escHtml(stateLabel(s))}</span>`).join('')}${band?`<span class="ls-chip">${escHtml(band)}</span>`:''}</div>`;
- if(!draft)return h+`<div class="ls-actions"><button type="button" class="menu_button" data-ls-act="relation-edit"><i class="fa-solid fa-sliders"></i> Настроить связь</button></div><div class="ls-hint">Вид связи, отношение и готовность к близости независимы.</div></div>`;
+ let h=`<div class="ls-pbox ls-relationship-card"><h4><i class="fa-solid fa-link"></i> Связь</h4><div class="ls-chips"><span class="ls-chip">${escHtml(relationshipLabel(spec))}</span>${spec.states.map(s=>`<span class="ls-chip">${escHtml(stateLabel(s))}</span>`).join('')}${band?`<span class="ls-chip">${escHtml(band)}</span>`:''}</div>`;
+ if(!draft)return h+`<div class="ls-actions"><button type="button" class="menu_button" data-ls-act="relation-edit"><i class="fa-solid fa-pen"></i> Изменить связь</button></div></div>`;
  h+=`<div class="ls-setup-row"><label for="ls-relation-type">Основная связь</label><select id="ls-relation-type" class="ls-num-input">${Object.entries(TYPE_LABELS).map(([k,v])=>`<option value="${k}"${selected(draft.type,k)}>${escHtml(v)}</option>`).join('')}</select></div>`;
  if(draft.type==='custom')h+=input('ls-relation-name','Название своей связи',draft.customType.name,60)+area('ls-relation-description','Как эта связь устроена',draft.customType.description,200);
  for(let i=0;i<2;i++){
@@ -22,7 +22,7 @@ export function relationshipSettingsHTML(){
   h+=`<div class="ls-setup-row"><label for="ls-relation-state-${i}">Состояние ${i+1}</label><select id="ls-relation-state-${i}" class="ls-num-input"><option value="">Не выбрано</option>${Object.entries(RELATION_STATES).map(([k,v])=>`<option value="${k}"${selected(s?.id,k)}>${escHtml(v.label)}</option>`).join('')}<option value="custom"${selected(s?.id,'custom')}>Своё состояние</option></select></div>`;
   if(s?.id==='custom')h+=input(`ls-relation-state-name-${i}`,'Название состояния',s.name,60)+area(`ls-relation-state-description-${i}`,'Как оно проявляется',s.description,100);
  }
- return h+`<div class="ls-hint">До двух состояний. Страх не равен ненависти; привязанность не равна доверию. Свои описания передаются основной модели с учётом карточки и текущих границ. Выбор не меняет очки и не переписывает прожитые события.</div><div class="ls-actions"><button type="button" class="menu_button" data-ls-act="relation-save">Сохранить без AI-запроса</button><button type="button" class="menu_button" data-ls-act="relation-cancel">Отменить</button></div></div>`;
+ return h+`<div class="ls-hint">До двух состояний. Очки и история не изменятся.</div><div class="ls-actions"><button type="button" class="menu_button" data-ls-act="relation-save">Сохранить</button><button type="button" class="menu_button" data-ls-act="relation-cancel">Отменить</button></div></div>`;
 }
 export function captureRelationshipInput(target){
  resetChat();if(!draft)return false;const id=target?.id||'';

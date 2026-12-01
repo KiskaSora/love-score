@@ -541,13 +541,13 @@ export function settingsPanelHTML() {
     <div class="ls-row"><label class="checkbox_label" for="ls-enabled"><input type="checkbox" id="ls-enabled"><span>Включено</span></label></div>
     <div id="ls-auto-wizard"></div>
     <div id="ls-auto-overview" class="ls-show-auto"></div>
-    <div class="ls-row">
+    <details class="ls-fold"><summary><i class="fa-solid fa-sliders"></i> Изменить очки</summary><div class="ls-row">
       <span style="font-size:12px;opacity:.6;">Очки:</span>
       <input id="ls-val" type="number" step="any" class="ls-num-input" style="width:72px;">
       <span style="opacity:.3;">/</span>
       <input id="ls-max" type="number" min="1" class="ls-num-input" style="width:72px;">
       <button id="ls-reset-btn" class="menu_button">Сбросить</button>
-    </div>
+    </div></details>
     <div class="ls-hide-auto">
     <div class="ls-rel-type-row">
       ${Object.entries(RELATION_TYPES).map(([k,v]) => `<span class="ls-rel-type-btn ls-rt-${k}" data-rt="${k}" title="${v.label}">${rtIcon(k)}</span>`).join('')}
@@ -560,11 +560,10 @@ export function settingsPanelHTML() {
       <div class="ls-sparkline-label">Динамика очков</div>
       <div id="ls-sparkline"></div>
     </div>
-    <div class="ls-hide-auto">
-    <div class="ls-section-title" style="display:flex;align-items:center;justify-content:space-between;">История <button id="ls-log-clear" class="menu_button ls-log-clear">очистить</button></div>
-    <div id="ls-score-log"></div>
-    </div>
-    <div id="ls-auto-log" class="ls-show-auto"></div>
+    <details class="ls-fold ls-hide-auto"><summary><i class="fa-solid fa-clock-rotate-left"></i> История очков</summary>
+    <div class="ls-actions"><button id="ls-log-clear" class="menu_button ls-log-clear">Очистить историю</button></div>
+    <div id="ls-score-log"></div></details>
+    <details class="ls-fold ls-show-auto"><summary><i class="fa-solid fa-clock-rotate-left"></i> История оценок</summary><div id="ls-auto-log"></div></details>
     <div class="ls-hide-auto">
     <div id="ls-scars-section" style="display:none;">
       <div class="ls-section-title"><i class="fa-solid fa-bandage" style="margin-right:6px;opacity:.7;"></i>Шрамы</div>

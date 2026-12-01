@@ -22,17 +22,16 @@ export function autoCardHTML(c, hintsHtml = '') {
   return `<div class="ls-autocard">
     <div class="ls-autocard-top">
       <div class="ls-autocard-ic">${ico('fa-hourglass-half')}</div>
-      <div class="ls-autocard-t"><strong>Автоматический слоубёрн</strong><small>beta · ответы не переписываются; очки — скрытым тегом модели или пересмотром AI</small></div>
+      <div class="ls-autocard-t"><strong>Автоматический слоубёрн</strong><small>Плавное развитие отношений</small></div>
       <label class="ls-aswitch" title="Включить / выключить"><input id="ls-auto-slowburn" type="checkbox"${c.autoSlowBurn ? ' checked' : ''}><span></span></label>
     </div>
     <div id="ls-auto-blocked"></div>
     <div class="ls-auto-only">
       <select id="ls-auto-pace" style="display:none"><option value="slow"${c.autoSlowBurnPace !== 'very_slow' ? ' selected' : ''}>Медленный</option><option value="very_slow"${c.autoSlowBurnPace === 'very_slow' ? ' selected' : ''}>Очень медленный</option></select>
-      <div class="ls-seg" id="ls-score-seg"><button type="button" data-ls-act="scoremode" data-v="tags">Очки: тегом, каждый ответ</button><button type="button" data-ls-act="scoremode" data-v="review">Очки: пересмотром AI</button></div>
+      <div class="ls-seg" id="ls-score-seg"><button type="button" data-ls-act="scoremode" data-v="tags">Каждый ответ</button><button type="button" data-ls-act="scoremode" data-v="review">По пересмотру AI</button></div>
       <div class="ls-seg" id="ls-pace-seg"><button type="button" data-ls-act="pace" data-v="slow">Медленный</button><button type="button" data-ls-act="pace" data-v="very_slow">Очень медленный</button></div>
       <div id="ls-pace-scale" class="ls-pace-scale"></div>
       <div class="ls-setup-row"><label for="ls-auto-interval">Пересмотр AI</label><select id="ls-auto-interval" class="ls-num-input"><option value="10">Раз в 10 ответов</option><option value="15">Раз в 15 ответов</option><option value="20">Раз в 20 ответов</option><option value="30">Раз в 30 ответов</option><option value="50">Раз в 50 ответов</option></select></div>
-      <div class="ls-hint">Короткий инжект с правилами уходит в основной запрос. Очки сами по себе не открывают близость, а число сообщений ничего не начисляет.</div>
       <div class="ls-chips" id="ls-auto-chips"></div>
       <div class="ls-statusline" id="ls-auto-statusline"></div>
       <label class="checkbox_label" style="margin-top:8px"><input type="checkbox" id="ls-simple-view"><span>Простой вид: только главное</span></label>
@@ -51,7 +50,7 @@ export function autoCardHTML(c, hintsHtml = '') {
         <div class="ls-hint">Максимум токенов, которые модель может выдать за один запрос (рассуждения тоже считаются). Если видишь «ответ обрезан» — увеличь. Пусто — по умолчанию (в подсказке). От 200 до 16000.</div>
         <label class="checkbox_label"><input type="checkbox" id="ls-auto-retry"><span>Повторять с удвоенным лимитом, если ответ обрезан</span></label>
       </details>
-      <details class="ls-adv"><summary>Как это работает</summary>${hintsHtml}</details>
+      <details class="ls-adv"><summary>Как это работает</summary><div class="ls-hint">Очки не открывают близость. Число сообщений само по себе не начисляет баллы.</div>${hintsHtml}</details>
     </div>
   </div>
   <div class="ls-locked ls-show-auto">${ico('fa-lock')}<span>Ручной режим отключён: правила, события, Hardcore, серии, остывание.</span><button type="button" class="menu_button" id="ls-reveal-manual" data-ls-act="reveal-manual">Показать</button></div>`;
@@ -66,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.11';
+const EXT_VERSION = '1.17.0-beta.14';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -168,13 +167,13 @@ function renderAutoCard() {
       const capOf = p => tagCaps(p, mx).cap, top = capOf('slow'), big = tagCaps(pace, mx).big;
       const row = (v, label) => `<div class="ls-pace-row${v === pace ? ' on' : ''}"><span>${label}</span><div class="ls-pace-track"><i style="width:${Math.round(capOf(v) / top * 100)}%"></i></div><b>до +${capOf(v)}</b></div>`;
       sc.innerHTML = row('slow', 'Медленный') + row('very_slow', 'Очень медленный')
-        + `<div class="ls-hint">Модель ставит скрытый тег очков после каждого ответа по правилам из инжекта: за ответ до +${capOf(pace)}, чаще 0 или меньше. Редкий поворот — до +${big} не чаще раза в ${BIG_COOLDOWN} ответов, падение до −${big}. Больше расширение не засчитает. Пересмотр AI раз в ${iv0} ответов обновляет только память, границы и шкалы, очки не меняет.</div>`;
+        + `<details class="ls-fold"><summary>Как начисляются очки</summary><div class="ls-hint">Модель ставит скрытый тег очков после каждого ответа по правилам из инжекта: за ответ до +${capOf(pace)}, чаще 0 или меньше. Редкий поворот — до +${big} не чаще раза в ${BIG_COOLDOWN} ответов, падение до −${big}. Больше расширение не засчитает. Пересмотр AI раз в ${iv0} ответов обновляет только память, границы и шкалы, очки не меняет.</div></details>`;
     } else {
       const capOf = (p, b) => stepScoreCap(p, iv0, mx, b), top = capOf('slow', false);
       const row = (v, label) => `<div class="ls-pace-row${v === pace ? ' on' : ''}"><span>${label}</span><div class="ls-pace-track"><i style="width:${Math.round(capOf(v, false) / top * 100)}%"></i></div><b>до +${capOf(v, false)}</b></div>`;
       const fast = Math.ceil(mx / capOf(pace, false)) * iv0;
       sc.innerHTML = row('slow', 'Медленный') + row('very_slow', 'Очень медленный')
-        + `<div class="ls-hint">Очки двигаются вслед за шкалами чувств, доверия и готовности только при пересмотре: за пересмотр — до +${capOf(pace, false)}, часто меньше или 0. Прорыв — до +${capOf(pace, true)}. При самом быстром росте максимум (${mx}) достигается примерно за ${fast} ответов, обычно дольше.</div>`;
+        + `<details class="ls-fold"><summary>Как начисляются очки</summary><div class="ls-hint">Очки двигаются вслед за шкалами чувств, доверия и готовности только при пересмотре: за пересмотр — до +${capOf(pace, false)}, часто меньше или 0. Прорыв — до +${capOf(pace, true)}. При самом быстром росте максимум (${mx}) достигается примерно за ${fast} ответов, обычно дольше.</div></details>`;
     }
   }
   const ch = $id('ls-auto-chips'); if (!ch) return;
@@ -199,10 +198,10 @@ function renderWizard() {
   const opts = '<option value="">— выбрать —</option>' + profiles.map(p => `<option value="${escHtml(p.id)}"${p.id === c.genProfileId ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
   host.innerHTML = `<div class="ls-wizard">
     <div class="ls-wiz-h">${ico('fa-wand-magic-sparkles')}<strong>Быстрый старт</strong><button type="button" class="ls-wiz-x" data-ls-act="wiz-hide" title="Скрыть">${ico('fa-xmark')}</button></div>
-    <div class="ls-wiz-step">${n(s1, 1)}<div><b>Выбери AI-профиль</b><small>Он нужен для оценок и профиля характера.</small>
+    <div class="ls-wiz-step">${n(s1, 1)}<div><b>Выбери AI-профиль</b>
       ${profiles.length ? `<select id="ls-wiz-profile" class="ls-num-input">${opts}</select>` : '<small class="ls-warn">Профилей подключения нет: включи Connection Manager в таверне.</small>'}</div></div>
-    <div class="ls-wiz-step">${n(s2, 2)}<div><b>Включи автоматический слоубёрн</b>${s2 ? '' : `<button type="button" class="menu_button" data-ls-act="wiz-enable">${ico('fa-toggle-on')} Включить</button>`}</div></div>
-    <div class="ls-wiz-step">${n(s3, 3)}<div><b>Создай профиль характера</b><small>Один запрос по карточке и лорбуку, до ~700 токенов.</small>
+    <div class="ls-wiz-step">${n(s2, 2)}<div><b>Включи SlowBurn</b>${s2 ? '' : `<button type="button" class="menu_button" data-ls-act="wiz-enable">${ico('fa-toggle-on')} Включить</button>`}</div></div>
+    <div class="ls-wiz-step">${n(s3, 3)}<div><b>Профиль характера</b><small>1 AI-запрос</small>
       ${s3 ? '' : `<button type="button" class="menu_button" data-ls-act="prof-make"${s1 && s2 ? '' : ' disabled'}>${ico(_busy.make ? 'fa-circle-notch fa-spin' : 'fa-user-pen')} Создать профиль</button>`}</div></div>
   </div>`;
 }
@@ -221,14 +220,12 @@ function usageLine(d) {
 // Последний ответ персонажа не оценён (ошибка, таймаут, режим включили позже): показать причину и кнопку повтора
 function retryBlock(d) {
   const last=chatArr().at(-1);
-  if(!autoModeActive()||!last||last.is_user)return '';
-  const failed=last.extra?.lsAutoUnverified===last.mes;
-  const err=failed&&d._autoLast?.kind==='reviews'&&!d._autoLast.ok?d._autoLast.error:'';
-  const schedule=getAutoReviewStatus();
-  return `<div class="${failed?'ls-retry':'ls-pbox'}"><div>${ico(failed?'fa-triangle-exclamation':'fa-house')} <b>${failed?'Пересмотр не получен — границы сохранены':'Слоубёрн работает локально'}</b></div>
-    <div class="ls-hint">До планового пересмотра: ${schedule.remaining} ответов. Очки не дают разрешения на близость.</div>
-    ${err?`<div class="ls-hint">${escHtml(err)}</div>`:''}
-    <div class="ls-actions" style="margin:6px 0"><button type="button" class="menu_button" data-ls-act="retry"${_status.state==='work'?' disabled':''}>${ico('fa-rotate')} Переоценить сейчас (AI)</button></div></div>`;
+  if(!autoModeActive()||!last||last.is_user||last.is_system||last.extra?.lsAutoUnverified!==last.mes)return '';
+  const err=d._autoLast?.kind==='reviews'&&!d._autoLast.ok?d._autoLast.error:'';
+  return `<div class="ls-retry"><b>${ico('fa-triangle-exclamation')} Оценка не получена</b>
+    <div class="ls-hint">Прежние границы сохранены.</div>
+    ${err?`<details class="ls-fold"><summary>Причина ошибки</summary><div class="ls-pre">${escHtml(err)}</div></details>`:''}
+    <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="retry"${_status.state==='work'?' disabled':''}>${ico('fa-rotate')} Повторить оценку (AI)</button></div></div>`;
 }
 let _injectOpen=false, _injectChat=null;
 function injectionPaneHTML() {
@@ -241,6 +238,7 @@ function injectionPaneHTML() {
     <div class="ls-pre" style="max-height:320px;overflow:auto;overflow-wrap:anywhere">${escHtml(text||'Пусто')}</div>
     <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="inject-refresh"><i class="fa-solid fa-rotate"></i> Обновить</button><button type="button" class="menu_button" data-ls-act="inject-copy"${text?'':' disabled'}><i class="fa-solid fa-copy"></i> Копировать</button></div></details>`;
 }
+let overviewChat=null;
 function renderOverview() {
   const host = $id('ls-auto-overview'); if (!host) return;
   const d = chatLoveData(), st = autoStage(d.score, d.maxScore), last = latestReview(chatArr(), d._autoFloor || 0);
@@ -249,23 +247,30 @@ function renderOverview() {
   if (focused?.id === 'ls-start-note' || (focused?.matches?.('input,textarea') && (focused.id?.startsWith('ls-history-') || focused.id?.startsWith('ls-relation-')))) return;
   const c = cfg(), profiles = getConnectionProfiles(), curIdx = AUTO_STAGES.indexOf(st);
   const popts = '<option value="">— выбрать —</option>' + profiles.map(p => `<option value="${escHtml(p.id)}"${p.id === c.genProfileId ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
-  const oldSetup=host.querySelector('#ls-overview-setup');
-  const setupOpen=oldSetup?oldSetup.open:(window.innerWidth>560||!c.genProfileId);
+  const id=getChatId(),same=overviewChat===id;overviewChat=id;
+  const openIds=new Set(same?[...host.querySelectorAll('details[id][open]')].map(e=>e.id):[]);
+  const oldSetup=same?host.querySelector('#ls-overview-setup'):null;
+  const setupOpen=oldSetup?oldSetup.open:!profiles.some(p=>p.id===c.genProfileId);
   const setup = `<details id="ls-overview-setup" class="ls-setup ls-overview-setup"${setupOpen?' open':''}><summary>${ico('fa-sliders')} Настройка отношений и AI</summary><div class="ls-overview-setup-body">
     <div class="ls-setup-row"><label for="ls-ov-profile">${ico('fa-plug')} AI-профиль</label>${profiles.length ? `<select id="ls-ov-profile" class="ls-num-input">${popts}</select>` : '<small class="ls-warn">Профилей подключения нет</small>'}</div>
     <div class="ls-setup-t">${ico('fa-ruler-horizontal')} Порог (максимум очков): ${escHtml(String(d.maxScore))}</div>
-    <div class="ls-actions" style="margin:6px 0"><button type="button" class="menu_button" data-ls-act="max-ai"${_busy.max ? ' disabled' : ''}>${ico(_busy.max ? 'fa-circle-notch fa-spin' : 'fa-wand-magic-sparkles')} Определить с помощью AI</button></div>
+    <div class="ls-actions" style="margin:6px 0"><button type="button" class="menu_button" data-ls-act="max-ai"${_busy.max ? ' disabled' : ''}>${ico(_busy.max ? 'fa-circle-notch fa-spin' : 'fa-wand-magic-sparkles')} Подобрать максимум (AI)</button></div>
     <div id="ls-max-result">${_maxHtml}</div>
-    <details class="ls-adv"><summary>Ручная настройка шкалы очков</summary><div class="ls-hint">Условные стадии меняют только число. Они не определяют чувства и готовность к близости.</div>
+    <details id="ls-overview-scale" class="ls-adv"><summary>Ручная шкала очков</summary><div class="ls-hint">Условные стадии меняют только число. Они не определяют чувства и готовность к близости.</div>
     <div class="ls-hint" style="margin:2px 0 6px">Текущий прогресс: ${escHtml(String(d.score))} из ${escHtml(String(d.maxScore))}. Выбор кнопки ниже вручную изменит очки.</div>
     <div class="ls-stages">${AUTO_STAGES.map((s, i) => `<button type="button" class="ls-stagebtn${i === curIdx ? ' on' : ''}" style="--c:${s.color}" data-ls-act="set-stage" data-i="${i}">${ico(s.icon)}<span>${s.label}</span></button>`).join('')}</div>
-    </details><textarea id="ls-start-note" class="text_pole" rows="2" maxlength="400" placeholder="Как сейчас между вами, своими словами (по желанию). Пригодится, пока у расширения нет своей памяти.">${escHtml(d._autoStartNote || '')}</textarea></div></details>`;
-  host.innerHTML = setup + relationshipSettingsHTML() + historyImportHTML() + `<div class="ls-now">
-    ${relationshipOverviewHTML()}
-    ${retryBlock(d)}
-    <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="sandbox"${_busy.sandbox ? ' disabled' : ''}>${ico(_busy.sandbox ? 'fa-circle-notch fa-spin' : 'fa-flask')} Как бы оценил?</button></div>
+    </details><textarea id="ls-start-note" class="text_pole" rows="2" maxlength="400" placeholder="Заметка об отношениях (необязательно)">${escHtml(d._autoStartNote || '')}</textarea></div></details>`;
+
+  const retry=retryBlock(d);
+  const lastMessage=chatArr().at(-1),canRetry=autoModeActive()&&lastMessage&&!lastMessage.is_user&&!lastMessage.is_system;
+  host.innerHTML = relationshipOverviewHTML() + retry + relationshipSettingsHTML() + historyImportHTML() + setup
+    + `<details class="ls-fold ls-tools" id="ls-overview-tools"><summary>${ico('fa-wand-magic-sparkles')} AI-инструменты</summary>
+    <div class="ls-actions">${canRetry&&!retry?`<button type="button" class="menu_button" data-ls-act="retry"${_status.state==='work'?' disabled':''}>${ico('fa-rotate')} Переоценить (AI)</button>`:''}
+    <button type="button" class="menu_button" data-ls-act="sandbox"${_busy.sandbox?' disabled':''}>${ico(_busy.sandbox?'fa-circle-notch fa-spin':'fa-flask')} Пробная оценка (AI)</button></div>
     <div id="ls-sandbox-result">${_sandboxHtml}</div>
-    <div class="ls-usage">${usageLine(d)}</div>${injectionPaneHTML()}</div>`;
+    <details class="ls-fold" id="ls-overview-usage"><summary>Расход токенов</summary><div class="ls-usage">${usageLine(d)}</div></details>${injectionPaneHTML()}</details>`;
+  for(const item of host.querySelectorAll('details[id]'))if(openIds.has(item.id))item.open=true;
+  if(_busy.sandbox||_sandboxHtml)host.querySelector('#ls-overview-tools').open=true;
   const sl = $id('ls-auto-statusline'); if (sl) sl.innerHTML = statusHtml();
 }
 function statusHtml() {
@@ -297,7 +302,7 @@ function renderAutoLog() {
   }
   host.innerHTML = `<div class="ls-section-title">История оценок</div>`
     + (items.length ? items.join('') : '<div class="ls-hint" style="opacity:.5">Пока нет оценок</div>')
-    + `<div class="ls-hint">Оценка привязана к тексту и свайпу: при смене свайпа или удалении поста очки откатываются.</div>`;
+    + `<details class="ls-fold"><summary>Как сохраняются оценки</summary><div class="ls-hint">При смене свайпа или удалении поста очки откатываются.</div></details>`;
 }
 
 // ─── Вкладка «Профиль и память» ───────────────────────────────────────────────
@@ -331,12 +336,12 @@ function renderProfile() {
   };
   let h = `<div class="ls-section-title" style="margin-top:0">Память сейчас</div>`;
   if (rec) {
-    h += meter('feelings', 'fa-heart', '#ff4466', 'Чувства') + meter('trust', 'fa-handshake', '#5b8fd6', 'Доверие') + meter('readiness', 'fa-door-open', '#a855f7', 'Готовность к близости');
+    h += meter('feelings', 'fa-heart', '#ce91a4', 'Чувства') + meter('trust', 'fa-handshake', '#91b2d0', 'Доверие') + meter('readiness', 'fa-door-open', '#b5c8a9', 'Готовность к близости');
     if (!rec.meters) h += '<div class="ls-hint">Шкалы появятся после следующей оценки: у этой записи их ещё нет.</div>';
     if (rec.next) h += `<div class="ls-step"><small>Ближайший шаг</small>${escHtml(rec.next)}</div>`;
     if (rec.allowed) h += `<div class="ls-pbox"><h4>${ico('fa-hand')} Допустимая близость сейчас</h4><div class="ls-hint">${escHtml(rec.allowed)}</div></div>`;
     if (rec.barrier) h += `<div class="ls-pbox"><h4>${ico('fa-mountain')} Личный барьер</h4><div class="ls-hint">${escHtml(rec.barrier)}</div></div>`;
-    h += `<details class="ls-adv"><summary>Полная память (${rec.memory.length} симв.)</summary><div class="ls-pre">${escHtml(rec.memory)}</div></details>`;
+    h += `<details class="ls-adv"><summary>Полная память (${(rec.memory||'').length} симв.)</summary><div class="ls-pre">${escHtml(rec.memory)}</div></details>`;
   } else h += '<div class="ls-hint" style="opacity:.6">До первого редкого пересмотра действуют карточка и история. Можно нажать «Переоценить сейчас» на вкладке «Обзор».</div>';
   h += `<div class="ls-section-title">Профиль характера</div>`;
   if (p?.text) {
@@ -735,6 +740,52 @@ const AUTO_CSS = `
  .ls-panel-inner .ls-setup-row{flex-wrap:wrap;gap:5px!important;margin-bottom:7px}
  .ls-panel-inner .ls-setup-row label{white-space:normal}
  .ls-panel-inner .ls-setup-row select,.ls-panel-inner .ls-setup-row input{min-width:0!important;max-width:100%!important}
+}
+
+/* beta.14: pastel accents, native theme background, compact relationship dossier. */
+.ls-panel-inner{--ls-rose:#ce91a4;--ls-blue:#91b2d0;--ls-sage:#b5c8a9;--ls-sand:#d5b698;--ls-ink:var(--SmartThemeBodyColor,#e9e4e6);--ls-line:color-mix(in srgb,var(--ls-ink) 15%,transparent);--ls-surface:color-mix(in srgb,var(--ls-ink) 4%,transparent);--ls-mobile-accent:var(--ls-rose)}
+.ls-panel-inner .ls-dash,.ls-panel-inner .ls-autocard,.ls-panel-inner .ls-wizard{background:linear-gradient(125deg,color-mix(in srgb,var(--ls-rose) 13%,transparent),color-mix(in srgb,var(--ls-blue) 6%,transparent));border:1px solid color-mix(in srgb,var(--ls-rose) 32%,transparent);box-shadow:none}
+.ls-panel-inner .ls-nav{background:var(--SmartThemeBlurTintColor,#212126);border-color:var(--ls-line)}
+.ls-panel-inner .ls-nav-tab.active,.ls-panel-inner .ls-nav-more.active,.ls-panel-inner .ls-nav-more[aria-expanded="true"]{color:var(--ls-ink);background:color-mix(in srgb,var(--ls-rose) 21%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ls-rose) 40%,transparent)}
+.ls-panel-inner .ls-dash-title .fa-heart,.ls-panel-inner .ls-pbox h4 i,.ls-panel-inner .ls-autocard-ic,.ls-panel-inner .ls-wiz-h i{color:var(--ls-rose)}
+.ls-panel-inner .ls-autocard-ic,.ls-panel-inner .ls-chip.p{background:color-mix(in srgb,var(--ls-rose) 15%,transparent);border-color:color-mix(in srgb,var(--ls-rose) 30%,transparent)}
+.ls-panel-inner .ls-section-title::before,.ls-panel-inner .ls-aswitch input:checked+span,.ls-panel-inner .ls-pace-track i{background:var(--ls-rose)}
+.ls-panel-inner .ls-seg button.on{background:color-mix(in srgb,var(--ls-rose) 27%,transparent);color:var(--ls-ink)}
+.ls-panel-inner .ls-step{border-left-color:var(--ls-sage);background:color-mix(in srgb,var(--ls-sage) 8%,transparent)}
+.ls-panel-inner .ls-pbox,.ls-panel-inner .ls-setup{background:var(--ls-surface);border-color:var(--ls-line)}
+.ls-panel-inner .ls-hint{opacity:.82;line-height:1.4}
+.ls-panel-inner .ls-fold{box-sizing:border-box;min-width:0;margin:6px 0;padding:0 10px;border:1px solid var(--ls-line);border-radius:11px;background:var(--ls-surface)}
+.ls-panel-inner .ls-fold>summary,.ls-panel-inner .ls-overview-setup>summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:3px 0;cursor:pointer;font-size:13px;font-weight:600;list-style:none;color:var(--ls-ink)}
+.ls-panel-inner .ls-fold>summary::-webkit-details-marker,.ls-panel-inner .ls-overview-setup>summary::-webkit-details-marker{display:none}
+.ls-panel-inner .ls-fold>summary::after,.ls-panel-inner .ls-overview-setup>summary::after{content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:0 3px 4px auto;opacity:.65;flex:none}
+.ls-panel-inner .ls-fold[open]>summary::after,.ls-panel-inner .ls-overview-setup[open]>summary::after{transform:rotate(225deg);margin-bottom:0}
+.ls-panel-inner .ls-fold[open]{padding-bottom:8px}
+.ls-panel-inner .ls-fold>summary i,.ls-panel-inner .ls-overview-setup>summary i{color:var(--ls-rose);flex:none}
+.ls-panel-inner .ls-dossier{box-sizing:border-box;min-width:0;padding:13px;border:1px solid color-mix(in srgb,var(--ls-rose) 35%,transparent);border-radius:15px;background:linear-gradient(150deg,color-mix(in srgb,var(--ls-rose) 8%,transparent),var(--ls-surface));margin:0 0 8px;overflow-wrap:anywhere}
+.ls-dossier-heading{display:flex;align-items:center;gap:9px;margin-bottom:8px}
+.ls-dossier-heading h3{margin:0;font-size:15px;font-weight:650}
+.ls-dossier-icon{width:29px;height:29px;border-radius:9px;display:grid;place-items:center;color:var(--ls-rose);background:color-mix(in srgb,var(--ls-rose) 17%,transparent);flex:none}
+.ls-dossier-summary{font-size:14px;line-height:1.5;margin:0 0 12px;white-space:pre-wrap}
+.ls-dossier-meters{display:grid;gap:9px;margin:0 0 10px}
+.ls-meter-caption{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;margin-bottom:4px}
+.ls-meter-caption span{min-width:0}.ls-meter-caption i{color:var(--ls-meter-color);margin-right:3px}.ls-meter-caption b{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:500;opacity:.85}
+.ls-meter-track{height:5px;border-radius:8px;background:color-mix(in srgb,var(--ls-ink) 12%,transparent);overflow:hidden}.ls-meter-track span{height:100%;display:block;border-radius:inherit;background:var(--ls-meter-color)}
+.ls-dossier-next{background:color-mix(in srgb,var(--ls-sage) 9%,transparent);border-left:2px solid var(--ls-sage);padding:8px 10px;border-radius:0 9px 9px 0;margin:9px 0;font-size:13px;line-height:1.45}
+.ls-dossier-next small{display:block;color:var(--ls-sage);font-size:11px;margin-bottom:3px}
+.ls-dossier-detail{padding:7px 0;border-top:1px solid var(--ls-line)}.ls-dossier-detail h4{font-size:12px;margin:0}.ls-dossier-detail h4 i{color:var(--ls-blue)}
+.ls-dossier-footer{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.8;margin-top:8px}.ls-dossier-footer i{color:var(--ls-blue)}
+.ls-compact-history{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin:6px 0;padding:6px 9px;border:1px solid var(--ls-line);border-radius:10px}.ls-compact-history span{min-width:0}.ls-compact-history span i{color:var(--ls-sage)}
+.ls-panel-inner .ls-relationship-card:not(:has([data-ls-act="relation-save"])){display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px}.ls-panel-inner .ls-relationship-card:not(:has([data-ls-act="relation-save"])) h4{margin:0}.ls-panel-inner .ls-relationship-card:not(:has([data-ls-act="relation-save"])) .ls-chips{flex:1;margin:0;min-width:100px}.ls-panel-inner .ls-relationship-card:not(:has([data-ls-act="relation-save"])) .ls-actions{margin:0;flex:0 0 auto}
+.ls-panel-inner .ls-overview-setup:not([open]){padding-top:2px;padding-bottom:2px}
+.ls-panel-inner #ls-auto-log>.ls-section-title{display:none}
+.ls-panel-inner .ls-d.up{background:color-mix(in srgb,var(--ls-sage) 20%,transparent);color:var(--ls-sage)}.ls-panel-inner .ls-d.dn{background:color-mix(in srgb,var(--ls-rose) 20%,transparent);color:var(--ls-rose)}.ls-panel-inner .ls-d.big{background:linear-gradient(135deg,#a4657c,#926d59);color:white}
+@media(max-width:560px){
+ .ls-panel-inner{--ls-mobile-accent:var(--ls-rose)}
+ .ls-panel-inner .ls-dossier{padding:11px}
+ .ls-panel-inner .ls-dossier-summary{font-size:13px}
+ .ls-panel-inner .ls-dossier-meters{gap:7px}
+ .ls-panel-inner .ls-compact-history .menu_button{min-height:38px;padding:5px 9px!important;font-size:12px}
+ .ls-panel-inner .ls-relationship-card:not(:has([data-ls-act="relation-save"])) .ls-actions>.menu_button{min-height:36px!important;flex:0 0 auto!important}
 }
 
 `;

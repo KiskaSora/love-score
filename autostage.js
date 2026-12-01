@@ -1,13 +1,13 @@
 // Стадии отношений для авто-режима (чистые функции, без зависимостей).
 // Считаются по доле очков от максимума; цвет сердечка и подпись в шапке следуют стадии.
 export const AUTO_STAGES = [
-  { id: 'tense',   label: 'Напряжение',      icon: 'fa-snowflake',    color: '#8a93a6', deep: '#5b6372' },
-  { id: 'meet',    label: 'Знакомство',      icon: 'fa-hand',         color: '#7fa8d6', deep: '#4f7bb0' },
-  { id: 'watch',   label: 'Присматривается', icon: 'fa-eye',          color: '#8e8ee0', deep: '#5f5fb8' },
-  { id: 'near',    label: 'Сближение',       icon: 'fa-link',         color: '#c27be0', deep: '#9248b8' },
-  { id: 'trust',   label: 'Доверие',         icon: 'fa-handshake',    color: '#ff6f9c', deep: '#d83f73' },
-  { id: 'bond',    label: 'Привязанность',   icon: 'fa-heart',        color: '#ff4466', deep: '#c81f42' },
-  { id: 'intimate',label: 'Близость',        icon: 'fa-heart-circle-check', color: '#ff2d55', deep: '#a8112f' },
+  { id: 'tense',   label: 'Напряжение',      icon: 'fa-snowflake',    color: '#a1a8b4', deep: '#6c7484' },
+  { id: 'meet',    label: 'Знакомство',      icon: 'fa-hand',         color: '#91b2d0', deep: '#627f9d' },
+  { id: 'watch',   label: 'Присматривается', icon: 'fa-eye',          color: '#a8bcb4', deep: '#6f9084' },
+  { id: 'near',    label: 'Сближение',       icon: 'fa-link',         color: '#d5b698', deep: '#a08467' },
+  { id: 'trust',   label: 'Доверие',         icon: 'fa-handshake',    color: '#d7a1af', deep: '#a66e82' },
+  { id: 'bond',    label: 'Привязанность',   icon: 'fa-heart',        color: '#ce91a4', deep: '#a65f78' },
+  { id: 'intimate',label: 'Близость',        icon: 'fa-heart-circle-check', color: '#c77d91', deep: '#96516a' },
 ];
 export function autoStage(score, max) {
   const r = (Number(score) || 0) / Math.max(1, Number(max) || 100);

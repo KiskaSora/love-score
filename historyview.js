@@ -17,32 +17,43 @@ export function historyImportHTML(){
  const d=chatLoveData(),state=relationshipState(d,chat()),v=current();
  if(!chat().some(characterReply))return '';
  const completed=state.source!=='none';
- if(!opened&&!v&&completed&&!state.invalidBaseline)return `<div class="ls-hint">${icon('fa-check')} Исходное состояние сохранено. <button type="button" class="menu_button" data-ls-act="history-open">Подхватить историю заново</button></div>`;
+ if(!opened&&!v&&completed&&!state.invalidBaseline)return `<div class="ls-compact-history"><span>${icon('fa-check')} История подхвачена</span><button type="button" class="menu_button" data-ls-act="history-open">Обновить</button></div>`;
  if(!opened&&!v&&d._historyDismissed&&!state.invalidBaseline)return `<button type="button" class="menu_button" data-ls-act="history-open">${icon('fa-book-open')} Подхватить текущую историю</button>`;
- let h=`<div class="ls-pbox"><h4>${icon('fa-book-open')} Подхватить текущую историю</h4><div class="ls-hint">${state.invalidBaseline?'История после подхвата изменена: прежнее исходное состояние не используется. ':''}В чате уже есть ${chat().filter(characterReply).length} ответов персонажа. Установим, что между вами сейчас. Очки останутся ${escHtml(String(d.score))} / ${escHtml(String(d.maxScore))}.</div>`;
+ let h=`<div class="ls-pbox"><h4>${icon('fa-book-open')} Подхватить текущую историю</h4><div class="ls-hint">${state.invalidBaseline?'История после подхвата изменена: прежнее исходное состояние не используется. ':''}Ответов персонажа: ${chat().filter(characterReply).length} · Очки сохранятся.</div>`;
  if(!v){
-  h+=`<div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-ai"${busy?' disabled':''}>${icon(busy?'fa-circle-notch fa-spin':'fa-wand-magic-sparkles')} ${busy?'Разбираю историю…':'Разобрать историю'}${busy?'':' <span class="ls-history-cost">· 1 AI-запрос</span>'}</button><button type="button" class="menu_button" data-ls-act="history-manual"${busy?' disabled':''}>${icon('fa-pen')} Заполнить вручную</button><button type="button" class="menu_button" data-ls-act="history-dismiss">Позже</button></div><div class="ls-hint">AI покажет черновик перед применением. Длинная история передаётся выборочно и с сокращениями; результат можно исправить. Ручное заполнение не вызывает AI.</div>`;
+  h+=`<div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-ai"${busy?' disabled':''}>${icon(busy?'fa-circle-notch fa-spin':'fa-wand-magic-sparkles')} ${busy?'Разбираю историю…':'Разобрать историю'}${busy?'':' <span class="ls-history-cost">· 1 AI-запрос</span>'}</button><button type="button" class="menu_button" data-ls-act="history-manual"${busy?' disabled':''}>${icon('fa-pen')} Вручную</button><button type="button" class="menu_button" data-ls-act="history-dismiss">Позже</button></div><details class="ls-fold"><summary>Как это работает</summary><div class="ls-hint">AI покажет черновик. Длинная история передаётся выборочно; результат можно исправить. Ручной ввод не вызывает AI.</div></details>`;
  }else{
   const c=v.coverage;
-  h+=`<div class="ls-hint">Черновик ещё не влияет на игру.${c?` Передано сообщений: ${c.included} из ${c.total}; сокращено: ${c.truncated}.${c.sampled?' Часть истории пропущена.':''}`:' Ручной ввод, без AI-запроса.'} Проверь уже установленную близость.</div>`;
+  h+=`<div class="ls-hint">Черновик · очки не изменятся.${c?` Передано сообщений: ${c.included} из ${c.total}; сокращено: ${c.truncated}.${c.sampled?' Часть истории пропущена.':''}`:' Ручной ввод, без AI-запроса.'} Проверь уже установленную близость.</div>`;
   if(v.warnings?.length)h+=`<div class="ls-hint" role="status" style="opacity:1">${icon('fa-triangle-exclamation')} Часть ответа AI восстановлена. Проверь отмеченные поля — новый запрос не нужен.<ul>${v.warnings.map(w=>`<li>${escHtml(w)}</li>`).join('')}</ul></div>`;
   h+=field('summary','Сейчас между вами',240)+field('allowed','Какая близость уже допустима',180)+field('barrier','Что его сдерживает / оставшаяся граница',180)+field('next','Ближайшая небольшая инициатива',160);
   h+=`<details class="ls-adv"><summary>Память и независимые шкалы</summary>${field('memory','Полная память',1200,4)}<div class="ls-hint">Шкалы от 0 до 10. Можно оставить пустыми; они не открывают близость.</div>`;
   for(const [k,label]of Object.entries({feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости'}))h+=`<div class="ls-setup-row"><label for="ls-history-${k}">${label}</label><input class="ls-num-input" type="number" min="0" max="10" step="0.1" id="ls-history-${k}" data-ls-history-meter="${k}" value="${escHtml(String(v.state.meters?.[k]??''))}"></div>`;
-  h+=`</details><div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-apply">${icon('fa-check')} Применить без изменения очков</button><button type="button" class="menu_button" data-ls-act="history-cancel">Отменить</button></div>`;
+  h+=`</details><div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-apply">${icon('fa-check')} Применить</button><button type="button" class="menu_button" data-ls-act="history-cancel">Отменить</button></div>`;
  }
  return h+'</div>';
 }
 
+
 export function relationshipOverviewHTML(){
  const {record:r,invalidBaseline}=relationshipState(chatLoveData(),chat());
- const box=(label,value,ic)=>`<div class="ls-pbox"><h4>${icon(ic)} ${label}</h4><div class="ls-pre">${escHtml(value)}</div></div>`;
  const s=getAutoReviewStatus();
- return `<div class="ls-now-h"><span class="ls-stage">${icon('fa-heart')} Сейчас между вами</span></div>`
-  +box('Отношения',r?.summary||r?.memory?.split('\n')[0].slice(0,240)||(invalidBaseline?'История изменена — обнови исходное состояние.':'Пока действуют карточка и история. Можно подхватить их выше.'),'fa-comments')
-  +box('Допустимая близость',r?.allowed||'Только уже установленная в истории; очки не дают новых разрешений.','fa-hand')
-  +box('Что его сдерживает',r?.barrier||'Личные границы из карточки персонажа.','fa-mountain')
-  +`<div class="ls-step"><small>Ближайшая инициатива</small>${escHtml(r?.next||'Небольшие действия в характере, внутри текущих границ.')}</div><div class="ls-hint">${icon('fa-house')} Локально · до пересмотра ${s.remaining} ответов</div>`;
+ const meter=(k,label,ic,color)=>{
+  const raw=r?.meters?.[k],v=typeof raw==='number'&&Number.isFinite(raw)?Math.max(0,Math.min(10,raw)):null;
+  return `<div class="ls-dossier-meter" style="--ls-meter-color:${color}"><div class="ls-meter-caption"><span>${icon(ic)} ${label}</span><b>${v===null?'—':escHtml(String(v))+' / 10'}</b></div><div class="ls-meter-track"${v===null?' aria-label="Нет оценки"':` role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${v}"`}><span style="width:${v===null?0:v*10}%"></span></div></div>`;
+ };
+ const detail=(label,value,ic)=>`<div class="ls-dossier-detail"><h4>${icon(ic)} ${label}</h4><div class="ls-pre">${escHtml(value)}</div></div>`;
+ return `<section class="ls-dossier"><div class="ls-dossier-heading"><span class="ls-dossier-icon">${icon('fa-heart')}</span><h3>Между вами</h3></div>
+ <div class="ls-dossier-summary">${escHtml(r?.summary||r?.memory?.split('\n')[0].slice(0,240)||(invalidBaseline?'История изменилась. Обнови её.':'Отношения пока не оценены.'))}</div>
+ <div class="ls-dossier-meters">${meter('feelings','Чувства','fa-heart','#ce91a4')}${meter('trust','Доверие','fa-handshake','#91b2d0')}${meter('readiness','Готовность к близости','fa-door-open','#b5c8a9')}</div>
+ ${!r?.meters||!Object.values(r.meters).some(v=>typeof v==='number'&&Number.isFinite(v))?'<div class="ls-hint">Шкалы появятся после анализа.</div>':''}
+ ${r?.next?`<div class="ls-dossier-next"><small>${icon('fa-seedling')} Возможный следующий шаг</small><div>${escHtml(r.next)}</div></div>`:''}
+ <details class="ls-fold" id="ls-overview-boundaries"><summary>${icon('fa-heart-circle-check')} Границы и память</summary>
+ ${detail('Установленная близость',r?.allowed||'Определяется прожитой историей.','fa-hand')}
+ ${detail('Личный барьер',r?.barrier||'Границы из карточки персонажа.','fa-mountain')}
+ ${r?.memory?detail('Память',r.memory,'fa-book-open'):''}
+ <div class="ls-hint">Очки не определяют готовность к близости.</div></details>
+ <div class="ls-dossier-footer">${icon('fa-clock')} <span>До пересмотра: ${s.remaining} ответов</span></div></section>`;
 }
 
 export function captureHistoryInput(target){
