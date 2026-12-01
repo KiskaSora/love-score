@@ -62,6 +62,42 @@ export function extractJson(raw) {
  throw Error('ИИ не вернул полный JSON. Проверь AI-профиль или попробуй разобрать историю ещё раз.');
 }
  
+// Recover a complete history object from fenced or annotated output.
+export function historyJson(raw){
+ const t=String(raw??'').replace(/\u2007/g,' ').replace(/[\u200b\u2060\ufeff]/g,'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
+ const candidates=[];
+ for(let i=0;i<t.length;i++){
+  if(t[i]!=='{')continue;
+  let depth=0,quoted=false,escaped=false;
+  for(let j=i;j<t.length;j++){
+   const ch=t[j];
+   if(quoted){if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')quoted=false;continue;}
+   if(ch==='"'){quoted=true;continue;}
+   if(ch==='{')depth++;else if(ch==='}')depth--;
+   if(depth===0){try{const v=JSON.parse(t.slice(i,j+1));if(v&&typeof v==='object'&&!Array.isArray(v)){candidates.push(v);i=j;}}catch{}break;}
+  }
+ }
+ for(const v of candidates.reverse())for(const x of [v,v.relationshipBaseline,v.baseline,v.state,v.result]){
+  if(x&&typeof x==='object'&&!Array.isArray(x)&&[x.summary,x.memory].some(y=>typeof y==='string'&&y.trim()||Array.isArray(y)&&y.some(z=>typeof z==='string'&&z.trim())))return x;
+ }
+ if(isTruncatedReply(raw))throw Error(TRUNCATED_MSG);
+ throw Error('Модель не вернула описание отношений в JSON. Проверь AI-профиль или повтори анализ.');
+}
+export function normalizeHistoryDraft(value,warnings=[]){
+ const v={...value},valid=x=>typeof x==='string'&&x.trim()||Array.isArray(x)&&x.some(s=>typeof s==='string'&&s.trim());
+ if(!valid(v.summary)&&valid(v.memory))v.summary=Array.isArray(v.memory)?v.memory.filter(s=>typeof s==='string').join('; '):v.memory;
+ if(!valid(v.allowed)){v.allowed='Не определено по доступной истории; учитывать установленные события.';warnings.push('Близость не определена моделью.');}
+ if(!valid(v.barrier)){v.barrier='Не определён; сохранить характер и существующие границы.';warnings.push('Барьер не определён моделью.');}
+ const state=importState(v,{draft:true,warnings});
+ const n=v.suggestedScorePct;
+ if(typeof n==='number'&&Number.isFinite(n)&&n>=-100&&n<=100)state.suggestedScorePct=Math.round(n*10)/10;
+ return state;
+}
+export function historySuggestedScore(pct,max){
+ if(typeof pct!=='number'||!Number.isFinite(pct)||Math.abs(pct)>100||!Number.isFinite(max)||max<1)return undefined;
+ return Math.round((pct<0?pct:pct*max/100)*10)/10;
+}
+
 // Optional emotional dimensions never feed the score formula.
 export const EMOTION_METERS = Object.freeze(['liking','attraction','attachment','hurt']);
 export const METER_KEYS = Object.freeze(['feelings','trust','readiness',...EMOTION_METERS]);
@@ -384,7 +420,7 @@ export const reviewInterval = value => Math.max(5, Math.min(100, Math.round(Numb
 // «время до максимума» не зависит от того, как часто идут пересмотры.
 export const METER_WEIGHTS = { feelings: 0.4, trust: 0.4, readiness: 0.2 };
 export const meterStep = (pace = 'slow', interval = 15) =>
-  Math.round(Math.min(pace==='fast'?5:2, Math.max(0.2, (pace === 'very_slow' ? 0.3 : pace === 'fast' ? 4 : pace === 'balanced' ? 1 : 0.6) * reviewInterval(interval) / 15)) * 100) / 100;
+  Math.round(Math.min(pace==='free'?8:pace==='fast'?5:2, Math.max(0.2, (pace === 'very_slow' ? 0.3 : pace === 'free' ? 7 : pace === 'fast' ? 4 : pace === 'balanced' ? 1 : 0.6) * reviewInterval(interval) / 15)) * 100) / 100;
 export const stepScoreCap = (pace = 'slow', interval = 15, maxScore = 100, breakthrough = false) =>
   Math.round(meterStep(pace, interval) * (breakthrough ? 2 : 1) / 10 * Math.max(1, Number(maxScore) || 100) * 10) / 10;
 export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', interval = 15, maxScore = 100, breakthrough = false } = {}) {
@@ -417,7 +453,7 @@ export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', inte
 export const BIG_COOLDOWN = 15;
 export function tagCaps(pace = 'slow', maxScore = 100) {
   const max = Math.max(1, Number(maxScore) || 100), r = v => Math.round(v * 10) / 10;
-  const cap = Math.max(0.1, r(max * (pace === 'very_slow' ? 0.0025 : pace === 'fast' ? 0.05 : pace === 'balanced' ? 0.01 : 0.005)));
+  const cap = Math.max(0.1, r(max * (pace === 'very_slow' ? 0.0025 : pace === 'free' ? 0.08 : pace === 'fast' ? 0.05 : pace === 'balanced' ? 0.01 : 0.005)));
   return { cap, big: r(cap * 3) };
 }
 // Достаёт тег [LOVE_SCORE:X:причина] из текста ответа. Со знаком (+/-) — это изменение,
@@ -455,10 +491,10 @@ export function tagStep({ text, score = 0, pace = 'slow', maxScore = 100, bigCD 
   return { delta, reason: tag.reason, hasTag: true, bigCD: delta > cap ? BIG_COOLDOWN : nextCD, cap, big, clamped: delta !== r(tag.delta) };
 }
 export function tagRules(score, maxScore, pace = 'slow') {
-  const { cap, big } = tagCaps(pace, maxScore), typ = Math.max(0.1, Math.round(cap * (pace==='fast'?0.5:0.3) * 10) / 10);
+  const { cap, big } = tagCaps(pace, maxScore), typ = Math.max(0.1, Math.round(cap * (['fast','free'].includes(pace)?0.5:0.3) * 10) / 10);
   return `[SCORING — hidden bookkeeping, not part of the story. Score now ${score} / ${maxScore}.
 After the finished in-character reply, outside any reasoning/thinking block, append exactly one tag on the last line: <!-- [LOVE_SCORE:+X:reason] -->
-X = signed CHANGE for THIS reply only (examples: +${typ}, -1, 0), never the new total. 0 is the normal answer; omit ":reason" when 0.
+X = signed CHANGE for THIS reply only (examples: +${typ}, -1, 0), never the new total. Use 0 for genuinely unchanged moments; omit ":reason" when 0. Place the hidden comment after any required infoblock or story metadata, not inside it.
 reason = 2-6 words in the story language naming what the player did.
 Decide it logically from what happened in the story, not from message count or time:
 - Award only what the PLAYER earned this turn by a concrete action or choice that matters to THIS character (card, boundaries, history): fitting care, a kept promise, respecting a boundary, honest vulnerability, a real sacrifice. Typical +${typ}; a clearly meaningful moment up to +${cap}; a personally meaningful gift or mutual activity can count when it demonstrates understanding, effort or an earned connection; one rare turning point up to +${big}, not more often than every ${BIG_COOLDOWN} replies.
@@ -578,7 +614,7 @@ export function autoPrompt(score,maxScore,memory,pace,profile='',state={},rules=
  // Prefer defenses over biography when condensing the cached guide. The full card
  // remains in the main prompt; the tracker need not resend it on every turn.
  const lines=String(profile).split(/\r?\n/), guide=['Boundaries','Obstacles','Initiatives'].map(k=>lines.find(l=>l.toLowerCase().startsWith(k.toLowerCase()+':'))||'').filter(Boolean).map(l=>short(l,110)).join(' ');
- return `[Silent relationship guidance; ${pace==='very_slow'?'very slow':pace==='balanced'?'gradual, moderate':pace==='fast'?'natural, accelerated; do not delay mutual development for an arbitrary number of replies':'slow'}]
+ return `[Silent relationship guidance; ${pace==='very_slow'?'very slow':pace==='balanced'?'gradual, moderate':pace==='free'?'free development; let actual mutual choices determine pace, never wait for a number':pace==='fast'?'natural, accelerated; do not delay mutual development for an arbitrary number of replies':'slow'}]
 Card and lived history govern personality; preserve established bonds. Trust, feelings and physical readiness differ. Counters never unlock consent.
 ${state.relationshipCue||''}
 Score up always means improved regard, never deeper hate or fixation. A bond label never invents reciprocity.

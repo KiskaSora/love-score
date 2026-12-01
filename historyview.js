@@ -2,7 +2,7 @@
 // classes and colors; no styles or layout assets are replaced.
 import { saveSettingsDebounced } from '../../../../script.js';
 import { chatLoveData, getChatId, escHtml, toast } from './config.js';
-import { relationshipState, characterReply, METER_KEYS, EMOTION_METERS, diaryFields, heartMemories, managedHeartState, heartMemoryEnabled, heartMemoryScope } from './slowburn-core.js';
+import { relationshipState, characterReply, METER_KEYS, EMOTION_METERS, diaryFields, heartMemories, managedHeartState, heartMemoryEnabled, heartMemoryScope, historySuggestedScore } from './slowburn-core.js';
 import { createHistoryDraft, previewHistoryImport, applyHistoryImport, getAutoReviewStatus } from './slowburn-observer.js';
 
 let draft=null,busy=false,opened=false,viewChat=null,actionEpoch=0,errorText='';
@@ -25,7 +25,9 @@ export function historyImportHTML(){
   h+=`<div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-ai"${busy?' disabled':''}>${icon(busy?'fa-circle-notch fa-spin':'fa-wand-magic-sparkles')} ${busy?'Разбираю историю…':'Разобрать историю'}${busy?'':' <span class="ls-history-cost">· 1 AI-запрос</span>'}</button><button type="button" class="menu_button" data-ls-act="history-manual"${busy?' disabled':''}>${icon('fa-pen')} Вручную</button><button type="button" class="menu_button" data-ls-act="history-dismiss">Позже</button></div><details class="ls-fold"><summary>Как это работает</summary><div class="ls-hint">AI покажет черновик. Длинная история передаётся выборочно; результат можно исправить. Ручной ввод не вызывает AI.</div></details>`;
  }else{
   const c=v.coverage;
-  h+=`<div class="ls-hint">Черновик · очки не изменятся.${c?` Передано сообщений: ${c.included} из ${c.total}; сокращено: ${c.truncated}.${c.sampled?' Часть истории пропущена.':''}`:' Ручной ввод, без AI-запроса.'} Проверь уже установленную близость.</div>`;
+  h+=`<div class="ls-hint">Черновик · проверь результат.${c?` Передано сообщений: ${c.included} из ${c.total}; сокращено: ${c.truncated}.${c.sampled?' Часть истории пропущена.':''}`:' Ручной ввод, без AI-запроса.'} Проверь уже установленную близость.</div>`;
+  const target=historySuggestedScore(v.state.suggestedScorePct,d.maxScore);
+  if(v.source==='ai'&&target!==undefined)h+=`<label class="checkbox_label"><input type="checkbox" id="ls-history-score-opt"${v.state.applySuggestedScore?' checked':''}> Установить стартовый счёт: ${target} / ${d.maxScore}</label><div class="ls-hint">Без галочки текущий счёт сохраняется. Число не определяет близость.</div>`;
   if(v.warnings?.length)h+=`<div class="ls-hint" role="status" style="opacity:1">${icon('fa-triangle-exclamation')} Часть ответа AI восстановлена. Проверь отмеченные поля — новый запрос не нужен.<ul>${v.warnings.map(w=>`<li>${escHtml(w)}</li>`).join('')}</ul></div>`;
   if(v.state.inferredRelationship)h+=`<div class="ls-hint">${icon('fa-link')} Связь определена AI; после применения появится в разделе «Связь» (если не закреплена вручную).</div>`;
   h+=field('summary','Сейчас между вами',240)+field('allowed','Какая близость уже допустима',180)+field('barrier','Что его сдерживает / оставшаяся граница',180)+field('next','Ближайшая небольшая инициатива',160);
@@ -80,6 +82,7 @@ export function relationshipOverviewHTML(){
 
 export function captureHistoryInput(target){
  const v=current();if(!v)return;
+ if(target?.id==='ls-history-score-opt'){v.state.applySuggestedScore=target.checked;return;}
  const k=target?.dataset?.lsHistoryField,m=target?.dataset?.lsHistoryMeter;
  if(k&&['summary','allowed','barrier','next','memory','tension','whatChanged','secretThought'].includes(k))v.state[k]=target.value;
  if(m&&METER_KEYS.includes(m)){
@@ -98,12 +101,12 @@ export async function handleHistoryAction(act){
    try{const preview=await previewHistoryImport();if(ticket===actionEpoch&&id===getChatId()){draft=preview;opened=true;}}catch(e){if(ticket===actionEpoch&&id===getChatId()){errorText=String(e?.message||e);opened=true;}}finally{busy=false;saveSettingsDebounced();}
   }else if(act==='history-manual'){
    const r=relationshipState(chatLoveData(),chat()).record;errorText='';
-   draft={...createHistoryDraft({summary:r?.summary||'',memory:r?.memory||'',allowed:r?.allowed||'',barrier:r?.barrier||'',next:r?.next||'',tension:r?.tension||'',...diaryFields(r),heartMemories:heartMemories(r),meters:{...r?.meters}}),source:'manual'};opened=true;
+   draft={...createHistoryDraft({summary:r?.summary||'',memory:r?.memory||'',allowed:r?.allowed||'',barrier:r?.barrier||'',next:r?.next||'',tension:r?.tension||'',...diaryFields(r),inferredRelationship:r?.inferredRelationship,heartMemories:heartMemories(r),meters:{...r?.meters}}),source:'manual'};opened=true;
   }else if(act==='history-apply'){
    if(!current())throw Error('Черновик относится к другому чату');
    applyHistoryImport(current());draft=null;opened=false;errorText='';chatLoveData()._historyDismissed=false;
    saveSettingsDebounced();document.dispatchEvent(new CustomEvent('ls-history-applied'));
-   toast('success','История подхвачена. Очки сохранены; следующий пересмотр — после новых ответов.');
+   toast('success','История подхвачена; следующий пересмотр — после новых ответов.');
   }
  }catch(e){toast('warning',String(e?.message||e));}
  rerender();return true;

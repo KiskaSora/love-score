@@ -1,7 +1,7 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster } from './config.js';
+import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster, roundScore, addToLog, reanchorSnapshots } from './config.js';
 import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
-import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary, compactGroupDiary, groupAutoSchedule, groupAutoCandidates, mergeHeartMemories, heartMemoryDigest, heartMemories, heartMemoryEnabled, managedHeartState, heartMemoryScope } from './slowburn-core.js';
+import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary, compactGroupDiary, groupAutoSchedule, groupAutoCandidates, mergeHeartMemories, heartMemoryDigest, heartMemories, heartMemoryEnabled, managedHeartState, heartMemoryScope, historyJson, normalizeHistoryDraft, historySuggestedScore } from './slowburn-core.js';
 import { relationshipCue, relationshipGuidance, inferRelationship, RELATION_INFERENCE_GUIDE } from './relationship-model.js';
 let epoch=0;
 const pending=new WeakSet();
@@ -126,7 +126,7 @@ Do not erase established partners or ordinary warmth. A handhold never unlocks a
 The tracker's points are COMPUTED from how far you move meters feelings/trust/readiness (0-10, one decimal)
 relative to previous.meters. Progress is expressed through meters, NOT delta: keep delta 0 unless there is a
 concrete setback (then negative). Change a meter only for a concrete event in this interval; no meter may move by
-more than maxMeterChange (twice that for a verified breakthrough). For slow paces most reviews move 0-2 meters by 0.1-0.4. For fast pace, meaningful established changes may move meters more substantially within maxMeterChange; never raise
+more than maxMeterChange (twice that for a verified breakthrough). For slow paces most reviews move 0-2 meters by 0.1-0.4. For fast/free pace, meaningful established changes may move meters more substantially within maxMeterChange; never raise
 all meters by reflex; lower a meter after a real setback. Unchanged meters are a normal, valid answer.
 Do not reward unearned intimacy invented in this reply. If boundaries were skipped, record the contact
 without denying it retroactively, but retain unresolved trust and boundaries for FUTURE choices.
@@ -280,9 +280,9 @@ export async function previewHistoryImport(){
   lore:getLorebookTextForGen().slice(0,3000),profile:d._autoProfile?.text||'',
   confirmed:current?{memory:current.memory,allowed:current.allowed,barrier:current.barrier,meters:current.meters,tension:current.tension,emotionTags:current.emotionTags,whatChanged:current.whatChanged,heartMemories:heartMemoryEnabled(d)?heartMemoryDigest(managedHeartState(d,chat,current),12):undefined}:null,
   heartMemoryEnabled:heartMemoryEnabled(d),userNote:d._autoStartNote||'',scoreForReferenceOnly:d.score,...sample};
- const {raw,entry}=await tracked(d,'previews',{system:HISTORY_SYSTEM+memoryGuide(payload.heartMemoryEnabled)+(d.relationshipContext?.locked?'':RELATION_INFERENCE_GUIDE)+'\nReturn a single complete JSON object. Prioritize summary, allowed, barrier and meters; keep other fields concise.',user:JSON.stringify(payload),label:'history-import',prefill:'{"summary":',maxTokens:tokLimit('autoTokHistory',3000),temperature:0.2,includePreset:false});
+ const {raw,entry}=await tracked(d,'previews',{system:HISTORY_SYSTEM+memoryGuide(payload.heartMemoryEnabled)+(d.relationshipContext?.locked?'':RELATION_INFERENCE_GUIDE)+'\nReturn a single complete JSON object. Prioritize summary, allowed, barrier and meters; keep other fields concise. Optional suggestedScorePct: number from -100 to 100 estimating already established overall regard or antagonism; omit if uncertain. It is a suggested starting position, not earned points. Do not equate attraction or physical readiness with the score.',user:JSON.stringify(payload),label:'history-import',prefill:'',maxTokens:tokLimit('autoTokHistory',4500),temperature:0.2,includePreset:false});
  const warnings=[];
- const state=parsed(d,entry,()=>{const value=json(raw),s=importState(value,{draft:true,warnings});if(!s.summary&&!s.memory)throw Error('ИИ не вернул описание отношений. Попробуй другую модель или ручной ввод.');s.inferredRelationship=inferRelationship(value.relationship,sample.messages.map(m=>m.text))||current?.inferredRelationship;s.heartMemories=mergeHeartMemories(current,value.heartMemories,sample.messages,{enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d)});return s;});
+ const state=parsed(d,entry,()=>{const value=historyJson(raw),s=normalizeHistoryDraft(value,warnings);s.inferredRelationship=inferRelationship(value.relationship,sample.messages.map(m=>m.text))||current?.inferredRelationship;s.heartMemories=mergeHeartMemories(current,value.heartMemories,sample.messages,{enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d)});return s;});
  if(ticket!==epoch||chatLoveData()!==d||SillyTavern.getContext().chat!==chat||chat.length!==draft.before||branchKey(chat)!==draft.contextKey||key(historySources())!==draft.sourceKey||key(relationshipGuidance(d))!==draft.relationshipKey){
   emit('idle');throw Error('История или карточка изменились. Подхвати актуальную историю ещё раз');
  }
@@ -303,7 +303,10 @@ export function applyHistoryImport(draft,edited=draft?.state){
  const memory=[state.summary,'Allowed: '+state.allowed,'Barrier: '+state.barrier,'Next: '+state.next,state.memory].join('\n').slice(0,1200);
  d._autoBaseline={...state,memory,before:draft.before,contextKey:draft.contextKey,at:Date.now(),source:draft.source||'manual'};
  d._autoFloor=chat.length;d._autoLocalStart=chat.length;
- // No score, maximum, score log or story message is changed here.
+ // The estimate is explicitly opt-in; otherwise preserve the previous score.
+ const target=draft.source==='ai'&&edited?.applySuggestedScore===true?historySuggestedScore(edited.suggestedScorePct,d.maxScore):undefined;
+ if(target!==undefined){const delta=roundScore(target-d.score);if(delta){d.score=target;addToLog(d,delta,'Стартовый счёт из истории',true);reanchorSnapshots(d,{score:delta});}}
+ // Story messages and the maximum remain unchanged.
  return d._autoBaseline;
 }
 

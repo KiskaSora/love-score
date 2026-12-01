@@ -27,9 +27,9 @@ export function autoCardHTML(c, hintsHtml = '') {
     </div>
     <div id="ls-auto-blocked"></div>
     <div class="ls-auto-only">
-      <select id="ls-auto-pace" style="display:none"><option value="slow"${!['very_slow','balanced','fast'].includes(c.autoSlowBurnPace)?' selected':''}>Медленный</option><option value="very_slow"${c.autoSlowBurnPace==='very_slow'?' selected':''}>Очень медленный</option><option value="balanced"${c.autoSlowBurnPace==='balanced'?' selected':''}>Умеренный</option><option value="fast"${c.autoSlowBurnPace==='fast'?' selected':''}>Быстрый</option></select>
+      <select id="ls-auto-pace" style="display:none"><option value="slow"${!['very_slow','balanced','fast','free'].includes(c.autoSlowBurnPace)?' selected':''}>Медленный</option><option value="very_slow"${c.autoSlowBurnPace==='very_slow'?' selected':''}>Очень медленный</option><option value="balanced"${c.autoSlowBurnPace==='balanced'?' selected':''}>Умеренный</option><option value="fast"${c.autoSlowBurnPace==='fast'?' selected':''}>Быстрый</option><option value="free"${c.autoSlowBurnPace==='free'?' selected':''}>Свободный</option></select>
       <div class="ls-seg" id="ls-score-seg"><button type="button" data-ls-act="scoremode" data-v="tags">Каждый ответ</button><button type="button" data-ls-act="scoremode" data-v="review">По пересмотру AI</button></div>
-      <div class="ls-seg" id="ls-pace-seg"><button type="button" data-ls-act="pace" data-v="very_slow">Очень медленный</button><button type="button" data-ls-act="pace" data-v="slow">Медленный</button><button type="button" data-ls-act="pace" data-v="balanced">Умеренный</button><button type="button" data-ls-act="pace" data-v="fast">Быстрый</button></div>
+      <div class="ls-seg" id="ls-pace-seg"><button type="button" data-ls-act="pace" data-v="very_slow">Очень медленный</button><button type="button" data-ls-act="pace" data-v="slow">Медленный</button><button type="button" data-ls-act="pace" data-v="balanced">Умеренный</button><button type="button" data-ls-act="pace" data-v="fast">Быстрый</button><button type="button" data-ls-act="pace" data-v="free">Свободный</button></div>
       <div id="ls-pace-scale" class="ls-pace-scale"></div>
       <div class="ls-setup-row"><label for="ls-auto-interval">Пересмотр AI</label><select id="ls-auto-interval" class="ls-num-input"><option value="10">Раз в 10 ответов</option><option value="15">Раз в 15 ответов</option><option value="20">Раз в 20 ответов</option><option value="30">Раз в 30 ответов</option><option value="50">Раз в 50 ответов</option></select></div>
       <div class="ls-chips" id="ls-auto-chips"></div>
@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.29';
+const EXT_VERSION = '1.17.0-beta.30';
 let diagnosticChecks=null;
 const renderFaults=new Set();
 export function diagHTML() {
@@ -152,7 +152,7 @@ export function applyAutoClasses() {
 
 // ─── Карточка режима: темп, шкала, чипы ───────────────────────────────────────
 function renderAutoCard() {
-  const c = cfg(), d = chatLoveData(), pace = ['very_slow','balanced','fast'].includes(c.autoSlowBurnPace)?c.autoSlowBurnPace:'slow';
+  const c = cfg(), d = chatLoveData(), pace = ['very_slow','balanced','fast','free'].includes(c.autoSlowBurnPace)?c.autoSlowBurnPace:'slow';
   document.querySelectorAll('#ls-pace-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === pace));
   const tagsMode = c.autoScoreMode !== 'review';
   document.querySelectorAll('#ls-score-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === (tagsMode ? 'tags' : 'review')));
@@ -178,15 +178,15 @@ function renderAutoCard() {
   if (sc) {
     const iv0 = reviewInterval(c.autoReviewInterval), mx = d.maxScore || 100;
     if (tagsMode) {
-      const capOf = p => tagCaps(p, mx).cap, top = capOf('fast'), big = tagCaps(pace, mx).big;
+      const capOf = p => tagCaps(p, mx).cap, top = capOf('free'), big = tagCaps(pace, mx).big;
       const row = (v, label) => `<div class="ls-pace-row${v === pace ? ' on' : ''}"><span>${label}</span><div class="ls-pace-track"><i style="width:${Math.round(capOf(v) / top * 100)}%"></i></div><b>до +${capOf(v)}</b></div>`;
-      sc.innerHTML = row('very_slow', 'Очень медленный') + row('slow', 'Медленный') + row('balanced', 'Умеренный') + row('fast', 'Быстрый')
+      sc.innerHTML = row('very_slow', 'Очень медленный') + row('slow', 'Медленный') + row('balanced', 'Умеренный') + row('fast', 'Быстрый') + row('free','Свободный')
         + `<details class="ls-fold"><summary>Как начисляются очки</summary><div class="ls-hint">Модель ставит скрытый тег очков после каждого ответа по правилам из инжекта: за ответ до +${capOf(pace)}, чаще 0 или меньше. Редкий поворот — до +${big} не чаще раза в ${BIG_COOLDOWN} ответов, падение до −${big}. Больше расширение не засчитает. Пересмотр AI раз в ${iv0} ответов обновляет только память, границы и шкалы, очки не меняет.</div></details>`;
     } else {
-      const capOf = (p, b) => stepScoreCap(p, iv0, mx, b), top = capOf('fast', false);
+      const capOf = (p, b) => stepScoreCap(p, iv0, mx, b), top = capOf('free', false);
       const row = (v, label) => `<div class="ls-pace-row${v === pace ? ' on' : ''}"><span>${label}</span><div class="ls-pace-track"><i style="width:${Math.round(capOf(v, false) / top * 100)}%"></i></div><b>до +${capOf(v, false)}</b></div>`;
       const fast = Math.ceil(mx / capOf(pace, false)) * iv0;
-      sc.innerHTML = row('very_slow', 'Очень медленный') + row('slow', 'Медленный') + row('balanced', 'Умеренный') + row('fast', 'Быстрый')
+      sc.innerHTML = row('very_slow', 'Очень медленный') + row('slow', 'Медленный') + row('balanced', 'Умеренный') + row('fast', 'Быстрый') + row('free','Свободный')
         + `<details class="ls-fold"><summary>Как начисляются очки</summary><div class="ls-hint">Очки двигаются вслед за шкалами чувств, доверия и готовности только при пересмотре: за пересмотр — до +${capOf(pace, false)}, часто меньше или 0. Прорыв — до +${capOf(pace, true)}. При самом быстром росте максимум (${mx}) достигается примерно за ${fast} ответов, обычно дольше.</div></details>`;
     }
   }
@@ -285,7 +285,7 @@ function renderOverview() {
   const tagMode=autoScoreSource(rec,c.autoScoreMode!=='review')==='tags';
   const trackedReply=latestIndex>=Math.max(d._autoFloor||0,d._autoLocalStart??0)&&latestIndex>=0;
   const tag=trackedReply&&tagMode?parseScoreTag(latest.mes):null;
-  const scoreStatus=trackedReply&&tagMode?(tag?(tag.delta===0?'Без изменения':'Тег получен'):'Нет тега счёта'):'';
+  const scoreStatus=trackedReply&&tagMode?(tag?(tag.delta===0?'Без изменения':'Тег получен'):'Нет тега счёта — модель не прислала оценку. Можно использовать режим «По пересмотру AI».'):'';
   const latestScore=lastChange||scoreStatus?`<div class="ls-dossier-score">${lastChange?`<div class="ls-dossier-score-line"><span>Последнее изменение</span><strong class="${lastChange.delta>0?'up':lastChange.delta<0?'dn':''}">${escHtml((lastChange.delta>0?'+':'')+String(lastChange.delta))}</strong></div>${lastChange.reason?`<div class="ls-pre">${escHtml(lastChange.reason)}</div>`:''}`:''}${scoreStatus?`<div class="ls-score-tag-status${tag?'':' missing'}">${ico(tag?'fa-circle-check':'fa-circle-exclamation')} ${scoreStatus}</div>`:''}</div>`:'';
 
   const lastMessage=chatArr().at(-1),canRetry=autoModeActive()&&lastMessage&&!lastMessage.is_user&&!lastMessage.is_system;
@@ -626,7 +626,7 @@ export function bindAutoView() {
   document.addEventListener('ls-auto-status', onStatus);
   document.addEventListener('ls-history-view', autoviewSync);
   document.addEventListener('ls-heroes-view',renderOverviewHeroes);
-  document.addEventListener('ls-history-applied', () => { updatePromptInjection(); autoviewSync(); });
+  document.addEventListener('ls-history-applied', () => { updatePromptInjection(); refreshWidget(); autoviewSync(); });
   document.addEventListener('ls-relationship-view', autoviewSync);
   document.addEventListener('ls-relationship-applied', () => { updatePromptInjection(); refreshWidget(); autoviewSync(); });
   document.addEventListener('input', e => {
@@ -636,6 +636,7 @@ export function bindAutoView() {
     chatLoveData()._autoStartNote = e.target.value.slice(0, 400); saveSettingsDebounced(); updatePromptInjection();
   });
   document.addEventListener('change', e => {
+    if(e.target?.id==='ls-history-score-opt'){captureHistoryInput(e.target);return;}
     if (changeRelationshipSelection(e.target)) return;
     if(e.target?.classList?.contains('ls-hero-select')){if(!isGroupDiaryBusy())heroSelected=selectDiaryHeroes(heroSelected,groupDiaryTargets().map(n=>n.id),{id:e.target.value,checked:e.target.checked});updateHeroSelection();return;}
     const id = e.target?.id;
