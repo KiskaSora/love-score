@@ -56,7 +56,7 @@ export function buildPrompt() {
       const d=speakerView(real,sp);
       return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+groupDiaryCue(managedHeartState(real,selected,diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
     }
-    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. A non-zero change MUST include a concrete reason in the story language, explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
+    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. A non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
   }
   // Solo with NPCs: use the same relationship engine, not Classic.
   // The main card has its own score; NPC changes use explicit stable IDs.
@@ -70,7 +70,7 @@ export function buildPrompt() {
       return 'ID '+String(n.id)+' | '+String(n.name).slice(0,100)+' | '+n.score+'/'+n.maxScore+' | '+(RELATION_TYPES[n.relationType]?.label||'neutral')+(desc?' | '+desc:'')+(state?' | '+groupDiaryCue(state):'');
     });
     prompt+='\n[INDIVIDUAL NPC RELATIONSHIPS]\n'+rows.join('\n').slice(0,4500);
-    prompt+='\nOnly update NPCs who actually interact with the player. Append one signed change per changed NPC outside reasoning: <!-- [NPC_SCORE:ID:+0.1:reason] --> or <!-- [NPC_SCORE:ID:-0.1:reason] -->. Every non-zero change MUST include a concrete reason in the story language, explaining what the player did and why it mattered to this NPC. Use the exact ID above. No absolute totals. Each NPC uses the same selected pace relative to their own maximum. No points are transferred between characters.';
+    prompt+='\nOnly update NPCs who actually interact with the player. Append one signed change per changed NPC outside reasoning: <!-- [NPC_SCORE:ID:+0.1:reason] --> or <!-- [NPC_SCORE:ID:-0.1:reason] -->. Every non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered to this NPC. Use the exact ID above. No absolute totals. Each NPC uses the same selected pace relative to their own maximum. No points are transferred between characters.';
   }
   return prompt;
 }
