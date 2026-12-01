@@ -116,12 +116,6 @@ jQuery(() => {
 
     if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, () => {
       resetGroupSpeaker();
-      cfg().lastCheckedMessageId = null;
-      cfg()._autoSuggestMsgCounter = 0;
-      const _ar  = document.getElementById('ls-analyze-result');   if (_ar)  { _ar.style.display  = 'none'; _ar.innerHTML  = ''; }
-      const _as  = document.getElementById('ls-analyze-status');   if (_as)    _as.textContent = '';
-      const _ti  = document.getElementById('ls-type-info');        if (_ti)  { _ti.style.display  = 'none'; _ti.dataset.showing = ''; }
-      const _sug = document.getElementById('ls-autosuggest-result'); if (_sug) { _sug.style.display = 'none'; _sug.innerHTML = ''; }
       updatePromptInjection();
       // Перерисовать виджет-сердце под данные нового чата (счёт, цвет, тип).
       refreshWidget();
