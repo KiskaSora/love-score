@@ -35,6 +35,8 @@ const CYR = /[А-Яа-яЁё]/;
 // ─── Словарь RU → EN ─────────────────────────────────────────────────────────
 // Ключ — точная русская строка (текст узла, значение атрибута или текст тоста).
 export const DICT = {
+  'Сердечко скрыто': 'Heart hidden',
+  'Стиль сердечка': 'Heart style',
   'Анализ нескольких героев': 'Review multiple characters',
   'Выбери до 6 героев. Очки не изменятся.': 'Choose up to 6 characters. Scores stay unchanged.',
   'Эмоции пока не оценены.': 'Emotions not assessed yet.',

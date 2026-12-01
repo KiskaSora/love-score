@@ -166,6 +166,7 @@ export function clamp(val, lo, hi) { return Math.max(lo, Math.min(hi, val)); }
 
 export function updateWidgetGlow(rt, isNeg) {
   const c = cfg(), d = loveData();
+  if(c.widgetGlow===false){document.documentElement.style.setProperty('--ls-glow','none');document.documentElement.style.setProperty('--ls-hover-glow','none');return;}
   let r, g, b;
   const themed=paletteHeartColor(d.score,d.maxScore||100,rt);
   if(themed){[r,g,b]=_h2r(themed);}
@@ -191,12 +192,13 @@ export function _renderWidgetContent(w) {
   if (style === 'blur') {
     w.innerHTML = buildBlurHeart(d.score, d.maxScore, d.relationType || 'neutral');
     w.style.filter = '';
+    updateWidgetGlow(d.relationType||'neutral',d.score<0);
   } else {
     w.innerHTML = buildHeartSVG(d.score, d.maxScore, d.relationType || 'neutral');
     updateWidgetGlow(d.relationType || 'neutral', d.score < 0);
   }
   // Стрелка направления (тренд последних изменений)
-  if (c.showTrend) {
+  if (c.showTrend!==false) {
     const tr = getTrend(d);
     if (tr !== null) w.appendChild(buildTrendArrow(tr, c.widgetSize || 64));
   }
@@ -300,7 +302,7 @@ export function createWidget(onActivate) {
   if (document.getElementById('ls-widget') || !document.body) return;
   const d = loveData(), c = cfg();
   const w = document.createElement('div'); w.id = 'ls-widget';
-  w.style.display = c.isEnabled && c.widgetVisible!==false ? 'block' : 'none';
+  w.style.setProperty('display',c.isEnabled&&c.widgetVisible!==false?'block':'none','important');
   _renderWidgetContent(w);
   document.body.appendChild(w);
   const sz = c.widgetSize || 64; applyWidgetSize(sz);
@@ -314,8 +316,10 @@ export function refreshWidget() {
   const c = cfg();
   let w = document.getElementById('ls-widget');
   if (!w) { createWidget(); w = document.getElementById('ls-widget'); if (!w) return; }  // виджет снесло из DOM — вернуть
-  w.style.display = c.isEnabled && c.widgetVisible!==false ? 'block' : 'none';
+  w.style.setProperty('display',c.isEnabled&&c.widgetVisible!==false?'block':'none','important');
   _renderWidgetContent(w);
+  applyWidgetSize(c.widgetSize||64);
+  applySavedPos(w,c.widgetSize||64);
 }
 
 export function pulseWidget() {

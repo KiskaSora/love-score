@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.20';
+const EXT_VERSION = '1.17.0-beta.21';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -918,6 +918,25 @@ const AUTO_CSS = `
 .ls-hero-selection{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;padding:5px 0;max-height:180px;overflow:auto}
 .ls-hero-selection label{min-width:0;font-size:12px;overflow-wrap:anywhere}
 .ls-hero-diary-body .ls-actions>.menu_button{flex:1}
+
+/* Native button switches, insulated from Tavern checkbox pseudo-elements. */
+.ls-panel-inner .ls-look-toggle{appearance:none!important;-webkit-appearance:none!important;width:100%;border:0!important;background:transparent!important;box-shadow:none!important;text-shadow:none!important;display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 3px;color:var(--ls-ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;touch-action:manipulation}
+.ls-panel-inner .ls-look-toggle>i{flex:none;color:var(--ls-rose);width:18px;text-align:center}
+.ls-panel-inner .ls-look-toggle>span:not(.ls-look-track){flex:1}
+.ls-panel-inner .ls-look-toggle .ls-look-track{display:block;position:relative;flex:0 0 36px;width:36px;height:21px;border-radius:20px;background:color-mix(in srgb,var(--ls-ink) 18%,transparent);border:1px solid var(--ls-line);pointer-events:none;box-sizing:border-box}
+.ls-panel-inner .ls-look-toggle .ls-look-track>i{position:absolute;display:block;top:3px;left:3px;width:13px;height:13px;border-radius:50%;background:#fff;transform:none;transition:transform .15s;pointer-events:none}
+.ls-panel-inner .ls-look-toggle[aria-checked="true"] .ls-look-track{background:var(--ls-rose);border-color:var(--ls-rose)}
+.ls-panel-inner .ls-look-toggle[aria-checked="true"] .ls-look-track>i{transform:translateX(15px)}
+.ls-panel-inner .ls-look-toggle:focus-visible,.ls-panel-inner .ls-palette-choice:focus-visible{outline:2px solid var(--ls-blue);outline-offset:2px}
+.ls-panel-inner .ls-palette-choice{touch-action:manipulation;box-shadow:none!important;text-shadow:none!important}
+.ls-look-style{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:6px 0}
+.ls-look-style .ls-palette-choice{min-height:38px;justify-content:center}
+.ls-look-preview{min-height:76px;display:flex;align-items:center;justify-content:center;gap:14px;padding:9px;margin:4px 0 7px;border-radius:10px;background:var(--ls-surface);border:1px solid var(--ls-line)}
+.ls-preview-heart{position:relative;display:block;flex:none}.ls-preview-heart>svg{width:100%;height:100%;display:block}
+.ls-look-preview[data-glow="true"] .ls-preview-heart{filter:drop-shadow(0 0 9px color-mix(in srgb,var(--ls-preview-col) 65%,transparent))}
+.ls-look-preview[data-style="blur"] .ls-preview-heart>svg{opacity:.82}
+.ls-preview-trend{position:absolute;right:-4px;top:0;color:var(--ls-sage);font-size:12px}.ls-preview-chart{width:68px;color:var(--ls-rose)}.ls-preview-chart svg{width:100%;height:auto}.ls-preview-hidden{font-size:12px;opacity:.7}
+:root.ls-no-glow #ls-widget,:root.ls-no-glow #ls-widget *,:root.ls-no-glow .ls-dash-heart,:root.ls-no-glow .ls-dash-trend{filter:none!important;box-shadow:none!important;text-shadow:none!important}
 
 `;
 export function injectAutoStyles() {
