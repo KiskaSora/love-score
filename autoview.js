@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.15';
+const EXT_VERSION = '1.17.0-beta.16';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -810,6 +810,11 @@ const AUTO_CSS = `
 .ls-score-tag-status{font-size:11px;color:var(--ls-sage);margin-top:4px}.ls-score-tag-status.missing{color:var(--ls-sand)}
 .ls-log-heading{font-size:12px;font-weight:600;margin:7px 0}
 #ls-pace-seg button{min-width:0;white-space:normal;line-height:1.25}
+
+/* beta.16: optional emotional depth, compact by default. */
+.ls-extra-meters{padding:5px 0 2px}
+.ls-dossier-tension{border-left:2px solid var(--ls-rose);background:color-mix(in srgb,var(--ls-rose) 7%,transparent);padding:8px 10px;margin:8px 0;border-radius:0 9px 9px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.ls-dossier-tension small{display:block;color:var(--ls-rose);font-size:11px;margin-bottom:3px}
 
 `;
 export function injectAutoStyles() {

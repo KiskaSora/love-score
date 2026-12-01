@@ -56,6 +56,35 @@ export function extractJson(raw) {
   throw new Error('В ответе ИИ нет JSON (ответ оборван, отказ модели или слишком долгие «размышления»)');
 }
 
+// Optional emotional dimensions never feed the score formula.
+export const EMOTION_METERS = Object.freeze(['liking','attraction','attachment','hurt']);
+export const METER_KEYS = Object.freeze(['feelings','trust','readiness',...EMOTION_METERS]);
+const meterNumber = v => {
+  if(typeof v==='string'&&/^\d+(?:[.,]\d+)?$/.test(v.trim()))v=Number(v.trim().replace(',','.'));
+  return typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10?Math.round(v*10)/10:undefined;
+};
+const tensionText = v => typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,180):undefined;
+// A missing optional field is not zero. Keep the last known value; limit new changes
+// to the same pacing window, independently of the three score-driving dimensions.
+export function emotionState(previous={},next={},step=0.6){
+  const meters={};
+  const cap=Number.isFinite(step)?Math.max(0,step):0.6;
+  for(const k of EMOTION_METERS){
+    const p=meterNumber(previous?.meters?.[k]),n=meterNumber(next?.meters?.[k]);
+    if(n===undefined){if(p!==undefined)meters[k]=p;continue;}
+    meters[k]=p===undefined?n:Math.round(Math.max(0,Math.min(10,Math.max(p-cap,Math.min(p+cap,n))))*10)/10;
+  }
+  return {meters,tension:tensionText(next?.tension)??tensionText(previous?.tension)};
+}
+export function emotionCue(state={}){
+  const names={liking:'liking',attraction:'romantic attraction',attachment:'attachment',hurt:'unresolved hurt'};
+  const level=v=>v===0?'absent':v<2?'faint':v<4?'low':v<6?'moderate':v<8?'strong':'very strong';
+  const parts=EMOTION_METERS.flatMap(k=>{const v=meterNumber(state?.meters?.[k]);return v===undefined?[]:[names[k]+': '+level(v)];});
+  const tension=tensionText(state?.tension);
+  if(!parts.length&&!tension)return '';
+  return 'Emotional state (independent, not consent): '+parts.join('; ')+(tension?(parts.length?'; ':'')+'tension: '+tension:'')+'. Express only through character-appropriate behavior; warmth can coexist with hurt, and attraction need not be acted on.';
+}
+
 export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
   const value = extractJson(raw);
   if (!value || !Number.isFinite(value.delta) || typeof value.breakthrough !== 'boolean'
@@ -67,11 +96,11 @@ export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
   const breakthrough=value.breakthrough && evidence.length>=12 && normalize(source).includes(evidence);
   const cap=stepScoreCap(pace,scale.interval,scale.maxScore,breakthrough),capDown=stepScoreCap(pace,scale.interval,scale.maxScore,true);
   const meters={};
-  if(value.meters&&typeof value.meters==='object')for(const k of ['feelings','trust','readiness']){const n=Number(value.meters[k]);if(value.meters[k]!==null&&value.meters[k]!==''&&Number.isFinite(n))meters[k]=Math.round(Math.max(0,Math.min(10,n))*10)/10;}
+  if(value.meters&&typeof value.meters==='object'&&!Array.isArray(value.meters))for(const k of METER_KEYS){const n=meterNumber(value.meters[k]);if(n!==undefined)meters[k]=n;}
   const next=typeof value.next==='string'?normalize(value.next).slice(0,200):'';
   return {...value,breakthrough,evidence:breakthrough?evidence:'',delta:Math.round(Math.max(-capDown,Math.min(cap,value.delta))*10)/10,
     reason:value.reason.replace(/[\[\]\r\n:]/g,' ').slice(0,100),memory:value.memory.trim(),
-    meters:Object.keys(meters).length?meters:undefined,next,
+    meters:Object.keys(meters).length?meters:undefined,tension:tensionText(value.tension),next,
     summary:typeof value.summary==='string'?normalize(value.summary).slice(0,240):'',
     boundaryEvidence:evidence.length>=12&&normalize(source).includes(evidence)?evidence:'',
     boundaryChange:['hold','earned','restrict'].includes(value.boundaryChange)?value.boundaryChange:'hold',
@@ -253,7 +282,7 @@ export function historySample(chat, budget=20000, maxMessages=100) {
 export function importState(value, { draft = false, warnings = [] } = {}) {
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Нет описания отношений');
   const limits={summary:240,memory:1200,allowed:180,barrier:180,next:160},state={};
-  const labels={summary:'Описание отношений',memory:'Память',allowed:'Установленная близость',barrier:'Личный барьер',next:'Следующая инициатива',feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости'};
+  const labels={summary:'Описание отношений',memory:'Память',allowed:'Установленная близость',barrier:'Личный барьер',next:'Следующая инициатива',feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости',liking:'Симпатия',attraction:'Романтическое притяжение',attachment:'Привязанность',hurt:'Нерешённая обида'};
   const note=(k,reason)=>warnings.push(labels[k]+': '+reason);
   for(const [k,cap]of Object.entries(limits)){
     let v=value[k];
@@ -276,7 +305,7 @@ export function importState(value, { draft = false, warnings = [] } = {}) {
   if(!draft&&(!state.summary||!state.allowed||!state.barrier))throw Error('Заполни описание отношений, допустимую близость и барьер');
   if(!draft&&!state.memory)state.memory=[state.summary,'Allowed: '+state.allowed,'Barrier: '+state.barrier,'Next: '+state.next].join('\n').slice(0,1200);
   state.meters={};
-  for(const k of ['feelings','trust','readiness']){
+  for(const k of METER_KEYS){
     let v=value.meters?.[k];if(v==null||v==='')continue;
     if(draft&&typeof v==='string'&&/^\d+(?:[.,]\d+)?$/.test(v.trim()))v=Number(v.trim().replace(',','.'));
     if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>10){
@@ -284,6 +313,11 @@ export function importState(value, { draft = false, warnings = [] } = {}) {
       throw Error('Шкала должна быть от 0 до 10');
     }
     state.meters[k]=Math.round(v*10)/10;
+  }
+  if(value.tension!=null){
+    if(typeof value.tension==='string')state.tension=tensionText(value.tension);
+    else if(draft)warnings.push('Внутреннее противоречие: поле оставлено пустым');
+    else throw Error('Некорректное внутреннее противоречие');
   }
   return state;
 }
@@ -301,6 +335,7 @@ ${short(guide||profile,330)}
 State: ${short(memory,320)||'Infer from card/history; do not presume reciprocation.'}
 Allowed now (authoritative over a conflicting summary): ${short(state.allowed,180)||'Only closeness already established in history; small in-character initiatives.'}
 Barrier: ${short(state.barrier,180)||'Do not skip the card’s defenses or treat attraction as trust.'}
+${emotionCue(state)}
 Develop the scene within these limits; an offered hand does not unlock a kiss.${rules?']\n'+rules:' No bookkeeping or score tags.]'}`;
 }
 

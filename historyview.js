@@ -2,7 +2,7 @@
 // classes and colors; no styles or layout assets are replaced.
 import { saveSettingsDebounced } from '../../../../script.js';
 import { chatLoveData, getChatId, escHtml, toast } from './config.js';
-import { relationshipState, characterReply } from './slowburn-core.js';
+import { relationshipState, characterReply, METER_KEYS, EMOTION_METERS } from './slowburn-core.js';
 import { createHistoryDraft, previewHistoryImport, applyHistoryImport, getAutoReviewStatus } from './slowburn-observer.js';
 
 let draft=null,busy=false,opened=false,viewChat=null,actionEpoch=0;
@@ -28,7 +28,8 @@ export function historyImportHTML(){
   if(v.warnings?.length)h+=`<div class="ls-hint" role="status" style="opacity:1">${icon('fa-triangle-exclamation')} Часть ответа AI восстановлена. Проверь отмеченные поля — новый запрос не нужен.<ul>${v.warnings.map(w=>`<li>${escHtml(w)}</li>`).join('')}</ul></div>`;
   h+=field('summary','Сейчас между вами',240)+field('allowed','Какая близость уже допустима',180)+field('barrier','Что его сдерживает / оставшаяся граница',180)+field('next','Ближайшая небольшая инициатива',160);
   h+=`<details class="ls-adv"><summary>Память и независимые шкалы</summary>${field('memory','Полная память',1200,4)}<div class="ls-hint">Шкалы от 0 до 10. Можно оставить пустыми; они не открывают близость.</div>`;
-  for(const [k,label]of Object.entries({feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости'}))h+=`<div class="ls-setup-row"><label for="ls-history-${k}">${label}</label><input class="ls-num-input" type="number" min="0" max="10" step="0.1" id="ls-history-${k}" data-ls-history-meter="${k}" value="${escHtml(String(v.state.meters?.[k]??''))}"></div>`;
+  for(const [k,label]of Object.entries({feelings:'Чувства',trust:'Доверие',readiness:'Готовность к близости',liking:'Симпатия',attraction:'Романтическое притяжение',attachment:'Привязанность',hurt:'Нерешённая обида'}))h+=`<div class="ls-setup-row"><label for="ls-history-${k}">${label}</label><input class="ls-num-input" type="number" min="0" max="10" step="0.1" id="ls-history-${k}" data-ls-history-meter="${k}" value="${escHtml(String(v.state.meters?.[k]??''))}"></div>`;
+  h+=field('tension','Внутреннее противоречие',180);
   h+=`</details><div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-apply">${icon('fa-check')} Применить</button><button type="button" class="menu_button" data-ls-act="history-cancel">Отменить</button></div>`;
  }
  return h+'</div>';
@@ -48,6 +49,11 @@ export function relationshipOverviewHTML(){
  <div class="ls-dossier-meters">${meter('feelings','Чувства','fa-heart','#ce91a4')}${meter('trust','Доверие','fa-handshake','#91b2d0')}${meter('readiness','Готовность к близости','fa-door-open','#b5c8a9')}</div>
  ${!r?.meters||!Object.values(r.meters).some(v=>typeof v==='number'&&Number.isFinite(v))?'<div class="ls-hint">Шкалы появятся после анализа.</div>':''}
  ${r?.next?`<div class="ls-dossier-next"><small>${icon('fa-seedling')} Возможный следующий шаг</small><div>${escHtml(r.next)}</div></div>`:''}
+ <details class="ls-fold" id="ls-overview-emotions"><summary>${icon('fa-heart-pulse')} Эмоции подробнее</summary>
+ <div class="ls-dossier-meters ls-extra-meters">${meter('liking','Симпатия','fa-face-smile','#ce91a4')}${meter('attraction','Романтическое притяжение','fa-heart','#d5b698')}${meter('attachment','Привязанность','fa-link','#91b2d0')}${meter('hurt','Нерешённая обида','fa-heart-crack','#bd8490')}</div>
+ ${!EMOTION_METERS.some(k=>typeof r?.meters?.[k]==='number')?'<div class="ls-hint">Появятся после следующего анализа.</div>':''}
+ <div class="ls-hint">Не влияют напрямую на очки.</div></details>
+ ${r?.tension?`<div class="ls-dossier-tension"><small>${icon('fa-heart-crack')} Внутреннее противоречие</small><div>${escHtml(r.tension)}</div></div>`:''}
  <details class="ls-fold" id="ls-overview-boundaries"><summary>${icon('fa-heart-circle-check')} Границы и память</summary>
  ${detail('Установленная близость',r?.allowed||'Определяется прожитой историей.','fa-hand')}
  ${detail('Личный барьер',r?.barrier||'Границы из карточки персонажа.','fa-mountain')}
@@ -59,8 +65,8 @@ export function relationshipOverviewHTML(){
 export function captureHistoryInput(target){
  const v=current();if(!v)return;
  const k=target?.dataset?.lsHistoryField,m=target?.dataset?.lsHistoryMeter;
- if(k&&['summary','allowed','barrier','next','memory'].includes(k))v.state[k]=target.value;
- if(m&&['feelings','trust','readiness'].includes(m)){
+ if(k&&['summary','allowed','barrier','next','memory','tension'].includes(k))v.state[k]=target.value;
+ if(m&&METER_KEYS.includes(m)){
   v.state.meters||={};if(target.value==='')delete v.state.meters[m];else v.state.meters[m]=Number(target.value);
  }
 }
@@ -76,7 +82,7 @@ export async function handleHistoryAction(act){
    try{const preview=await previewHistoryImport();if(ticket===actionEpoch&&id===getChatId()){draft=preview;opened=true;}}finally{busy=false;saveSettingsDebounced();}
   }else if(act==='history-manual'){
    const r=relationshipState(chatLoveData(),chat()).record;
-   draft={...createHistoryDraft({summary:r?.summary||'',memory:r?.memory||'',allowed:r?.allowed||'',barrier:r?.barrier||'',next:r?.next||'',meters:{...r?.meters}}),source:'manual'};opened=true;
+   draft={...createHistoryDraft({summary:r?.summary||'',memory:r?.memory||'',allowed:r?.allowed||'',barrier:r?.barrier||'',next:r?.next||'',tension:r?.tension||'',meters:{...r?.meters}}),source:'manual'};opened=true;
   }else if(act==='history-apply'){
    if(!current())throw Error('Черновик относится к другому чату');
    applyHistoryImport(current());draft=null;opened=false;chatLoveData()._historyDismissed=false;
