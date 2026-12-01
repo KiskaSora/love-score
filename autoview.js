@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.18';
+const EXT_VERSION = '1.17.0-beta.19';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -875,6 +875,18 @@ const AUTO_CSS = `
 .ls-npc-options .ls-npc-del-btn{position:static;width:auto;height:auto}
 .ls-panel-inner .ls-locked{padding:7px 10px;font-size:12px}
 @media(max-width:560px){.ls-panel-inner .ls-appearance .ls-row{flex-wrap:wrap}.ls-panel-inner .ls-palette-choice{min-height:52px}.ls-diary-part>.ls-pre{font-size:14px}.ls-panel-inner .ls-nav{position:relative!important;top:auto!important}}
+
+/* Avatar picker uses existing local card files; no copies for linked images. */
+.ls-avatar-picker[hidden],.ls-dash-avatar[hidden]{display:none!important}
+.ls-dash-avatar{position:relative;width:44px;height:44px;flex:none;border-radius:10px;overflow:hidden;display:grid;place-items:center;background:var(--ls-surface);color:var(--ls-blue)}
+.ls-dash-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ls-avatar-picker{padding:9px;margin:6px 8px;border:1px solid var(--ls-line);border-radius:10px;background:var(--ls-surface)}
+.ls-avatar-picker-head{display:flex;align-items:center;gap:6px}.ls-avatar-picker-head input{min-width:0;flex:1}
+.ls-avatar-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:7px 0;max-height:240px;overflow:auto;overscroll-behavior:contain}
+.ls-avatar-choice{display:flex;align-items:center;gap:7px;min-width:0;padding:5px;border:1px solid var(--ls-line);border-radius:8px;background:transparent;color:var(--ls-ink);font:inherit;text-align:left;cursor:pointer}
+.ls-avatar-choice>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.ls-avatar-choice .ls-hero-avatar{width:32px;height:32px;border-radius:7px}
+@media(max-width:560px){.ls-dash-avatar{width:36px;height:36px}.ls-avatar-results{max-height:200px}}
 
 `;
 export function injectAutoStyles() {

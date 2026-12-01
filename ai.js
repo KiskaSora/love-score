@@ -709,11 +709,30 @@ export function saveGroupNpcs() {
   saveSettingsDebounced(); updatePromptInjection();
 }
 
-export function npcAvatarSource(npc){
+// Card images stay in SillyTavern; avatarCard is cosmetic, not group identity.
+export function localAvatarCards(){
+  try{return (SillyTavern.getContext().characters||[]).filter(c=>c?.name&&c?.avatar&&c.avatar!=='none');}catch{return [];}
+}
+export function localCardImage(avatar){
+  const av=typeof avatar==='string'?avatar.trim():'';
+  return av&&av!=='none'?'/characters/'+encodeURIComponent(av):'';
+}
+export function npcAvatarSource(npc,cards=localAvatarCards()){
   const custom=String(npc?.avatarUrl||'');
   if(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(custom)||/^https?:\/\//i.test(custom)||/^\/characters\//.test(custom))return custom;
-  const av=String(npc?.avatar||'');
-  return av&&av!=='none'?'/characters/'+encodeURIComponent(av):'';
+  if(npc?.avatarCard&&cards.some(c=>c.avatar===npc.avatarCard))return localCardImage(npc.avatarCard);
+  if(npc?.avatar&&npc.avatar!=='none')return localCardImage(npc.avatar);
+  const norm=v=>String(v||'').trim().normalize('NFKC').toLowerCase();
+  const names=new Set([norm(npc?.name),norm(npc?.nameEn)].filter(Boolean));
+  const matches=[...new Set(cards.filter(c=>names.has(norm(c.name))).map(c=>c.avatar))];
+  return matches.length===1?localCardImage(matches[0]):'';
+}
+function renderNpcAvatarPicker(npc,host,query=''){
+  const q=query.trim().toLowerCase();
+  const cards=localAvatarCards().filter(c=>!q||c.name.toLowerCase().includes(q)||c.avatar.toLowerCase().includes(q));
+  const list=host.querySelector('.ls-avatar-results');if(!list)return;
+  list.innerHTML=cards.slice(0,60).map(c=>'<button type="button" class="ls-avatar-choice" data-nid="'+escHtml(npc.id)+'" data-avatar="'+escHtml(c.avatar)+'" title="'+escHtml(c.avatar)+'"><span class="ls-hero-avatar"><i class="fa-solid fa-user"></i><img loading="lazy" src="'+escHtml(localCardImage(c.avatar))+'" alt="" onerror="this.style.display=\'none\'"></span><span>'+escHtml(c.name)+'</span></button>').join('')||'<div class="ls-hint">Карточки не найдены</div>';
+  if(cards.length>60)list.insertAdjacentHTML('beforeend','<div class="ls-hint">Уточни имя в поиске</div>');
 }
 export function renderGroupNpcs() {
   document.dispatchEvent(new CustomEvent('ls-heroes-view'));
@@ -745,7 +764,7 @@ export function renderGroupNpcs() {
     }
     return `<div class="ls-npc-card" data-nid="${npc.id}" style="border-color:rgba(${r},${g},${b},.15);">
       <div class="ls-npc-top">
-        <div class="ls-npc-av-wrap ls-npc-av-click" data-nid="${npc.id}" title="Нажми чтобы сменить аватар" style="border-color:rgba(${r},${g},${b},.35);">
+        <div class="ls-npc-av-wrap ls-npc-av-click" data-nid="${npc.id}" title="Выбрать аватар из таверны" style="border-color:rgba(${r},${g},${b},.35);">
           ${avInner}<div class="ls-npc-av-overlay"><i class="fa-solid fa-camera"></i></div>
         </div>
         <div class="ls-npc-body">
@@ -755,6 +774,7 @@ export function renderGroupNpcs() {
         <div class="ls-npc-compact-score" style="color:${scoreColor}">${escHtml(String(npc.score))}<small>/${escHtml(String(npc.maxScore))}</small></div>
       </div>
       <div class="ls-npc-bar-wrap">${barHTML}</div>
+      <div class="ls-avatar-picker" hidden><div class="ls-avatar-picker-head"><input type="search" class="text_pole ls-avatar-search" placeholder="Поиск карточки…" aria-label="Поиск карточки"><button type="button" class="menu_button ls-avatar-close" title="Закрыть"><i class="fa-solid fa-xmark"></i></button></div><div class="ls-avatar-results"></div><div class="ls-actions"><button type="button" class="menu_button ls-avatar-auto" data-nid="${escHtml(npc.id)}">Авто</button><button type="button" class="menu_button ls-avatar-upload" data-nid="${escHtml(npc.id)}"><i class="fa-solid fa-upload"></i> Из файла</button></div></div>
       <details class="ls-fold ls-npc-options" data-nid="${escHtml(npc.id)}"${openIds.has(String(npc.id))?' open':''}><summary>Параметры персонажа</summary><div class="ls-npc-fields">          <div class="ls-npc-names">
             <input class="ls-npc-name" type="text" value="${escHtml(npc.name)}" data-nid="${npc.id}" placeholder="Имя...">
             <input class="ls-npc-name-en" type="text" value="${escHtml(npc.nameEn||npc.name)}" data-nid="${npc.id}" placeholder="EN name" title="Имя для инжекта в промпт (англ.)">
@@ -816,7 +836,23 @@ function bindGroupNpcEvents() {
   $(ct).off('click','.ls-npc-inc').on('click','.ls-npc-inc', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.min(n.score+1,n.maxScore); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-dec').on('click','.ls-npc-dec', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.max(n.score-1,MIN_SCORE); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-del-btn').on('click','.ls-npc-del-btn', function() { const d=chatLoveData(); d.groupNpcs=(d.groupNpcs||[]).filter(n=>n.id!==this.dataset.nid); save(); renderGroupNpcs(); });
-  $(ct).off('click','.ls-npc-av-click').on('click','.ls-npc-av-click', function() {
+  $(ct).off('click','.ls-npc-av-click').on('click','.ls-npc-av-click',function(){
+    const n=npc(this.dataset.nid),picker=this.closest('.ls-npc-card')?.querySelector('.ls-avatar-picker');if(!n||!picker)return;
+    const show=picker.hidden;
+    ct.querySelectorAll('.ls-avatar-picker').forEach(p=>p.hidden=true);
+    if(show){picker.hidden=false;const search=picker.querySelector('.ls-avatar-search');if(search)search.value='';renderNpcAvatarPicker(n,picker);}
+  });
+  $(ct).off('input','.ls-avatar-search').on('input','.ls-avatar-search',function(){
+    const card=this.closest('.ls-npc-card'),n=npc(card?.dataset.nid),picker=this.closest('.ls-avatar-picker');if(n&&picker)renderNpcAvatarPicker(n,picker,this.value);
+  });
+  $(ct).off('click','.ls-avatar-close').on('click','.ls-avatar-close',function(){this.closest('.ls-avatar-picker').hidden=true;});
+  $(ct).off('click','.ls-avatar-choice,.ls-avatar-auto').on('click','.ls-avatar-choice,.ls-avatar-auto',function(){
+    const n=npc(this.dataset.nid);if(!n)return;
+    const av=this.dataset.avatar;if(av&&!localAvatarCards().some(c=>c.avatar===av))return;
+    if(av)n.avatarCard=av;else delete n.avatarCard;
+    n.avatarUrl='';save();renderGroupNpcs();
+  });
+  $(ct).off('click','.ls-avatar-upload').on('click','.ls-avatar-upload', function() {
     const nid = this.dataset.nid,chatId=getChatId();
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = () => {
@@ -830,7 +866,7 @@ function bindGroupNpcEvents() {
           const canvas=document.createElement('canvas'),s=Math.min(1,256/Math.max(img.naturalWidth,img.naturalHeight));
           canvas.width=Math.max(1,Math.round(img.naturalWidth*s));canvas.height=Math.max(1,Math.round(img.naturalHeight*s));
           canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
-          n.avatarUrl=canvas.toDataURL('image/webp',.86);save();renderGroupNpcs();
+          n.avatarUrl=canvas.toDataURL('image/webp',.86);delete n.avatarCard;save();renderGroupNpcs();
 
         }catch{toast('warning','Не удалось сохранить аватар');}finally{URL.revokeObjectURL(url);}
       };

@@ -3,7 +3,7 @@ import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, defaultSettings
 import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance } from './heart.js';
 import { updatePromptInjection, buildPrompt }            from './prompt.js';
 import { savePreset, importPresetFromJSON, exportPresetJSON, deletePreset, loadPresetUI, autoSnapshot, saveCharProfile, deleteCharProfile, applyCharProfileToCurrentChat } from './state.js';
-import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, onGenerateClick, onGenerateEventsClick, onGenerateRoutesClick, onAnalyzeClick, getConnectionProfiles, autoRegenAll, showAutoRegenStatus, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds } from './ai.js';
+import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, onGenerateClick, onGenerateEventsClick, onGenerateRoutesClick, onAnalyzeClick, getConnectionProfiles, autoRegenAll, showAutoRegenStatus, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
 import { observeTree, tr } from './i18n.js';
 import { autoCardHTML, autoProfilePaneHTML, storageDangerHTML, diagHTML, autoviewSync, autoviewDash, bindAutoView } from './autoview.js';
 
@@ -834,6 +834,7 @@ export function settingsPanelHTML() {
           <div class="ls-dash-score"><div class="hh-num" id="ls-dash-num">0</div><div class="hh-den" id="ls-dash-den">/100</div></div>
           <div class="ls-dash-trend" id="ls-dash-trend"></div>
         </div>
+        <div class="ls-dash-avatar" id="ls-dash-avatar" hidden><i class="fa-solid fa-user"></i><img alt="" onerror="this.style.display='none'"></div>
         <div class="ls-dash-info">
           <div class="ls-dash-title"><i class="fa-solid fa-heart"></i> Love Score</div>
           <span class="ls-dash-chip" id="ls-dash-chip"></span>
@@ -1014,6 +1015,14 @@ export function renderSparkline() {
 export function renderHeaderDash() {
   const d = loveData(), c = cfg();
   const rt = RELATION_TYPES[d.relationType||'neutral'] || RELATION_TYPES.neutral;
+  const portrait=document.getElementById('ls-dash-avatar');
+  if(portrait){
+    let char=null;try{const x=SillyTavern.getContext();if(!x.groupId&&x.characterId!=null&&x.characterId!=='')char=x.characters?.[x.characterId];}catch{}
+    const url=localCardImage(char?.avatar),img=portrait.querySelector('img');
+    portrait.hidden=!url;
+    if(img&&url){if(img.getAttribute('src')!==url){img.style.display='';img.src=url;}img.alt=char?.name||'';}
+    if(!url&&img)img.removeAttribute('src');
+  }
   const num = document.getElementById('ls-dash-num'); if (num) num.textContent = fmtScore(d.score);
   const den = document.getElementById('ls-dash-den'); if (den) den.textContent = '/'+d.maxScore;
   const heart = document.getElementById('ls-dash-heart');
