@@ -131,6 +131,46 @@ export function groupDiaryStates(d,chat,npcs=d?.groupNpcs||[]){
   }
   return out;
 }
+// Per-chat cadence. Attempts (even failed ones) consume one window. Position
+// rather than swipe identity is used for throttling, so rerolls do not spend tokens.
+export function groupAutoSchedule(chat,settings={}){
+  const interval=reviewInterval(settings.interval),len=chat.length;
+  const pos=v=>Number.isInteger(v)?Math.max(0,Math.min(len,v)):0;
+  const after=Math.max(pos(settings.floor),pos(settings.attempt?.before));
+  const count=chat.slice(after).filter(characterReply).length;
+  return {interval,after,count,remaining:Math.max(0,interval-count),due:count>=interval};
+}
+export function groupAutoCandidates(chat,npcs,after,native=false,checkpoints=[]){
+  const list=npcs||[],recent=chat.slice(after),norm=s=>String(s||'').trim().normalize('NFKC').toLowerCase();
+  const names=new Map();
+  for(const n of list)for(const name of new Set([norm(n.name),norm(n.nameEn)].filter(Boolean))){
+    if(!names.has(name))names.set(name,new Set());names.get(name).add(n.id);
+  }
+  const active=new Set();
+  for(const m of recent){
+    if(!characterReply(m))continue;
+    if(native){
+      const av=m.original_avatar;
+      if(av){const hits=list.filter(n=>n.avatar===av);if(hits.length===1)active.add(hits[0].id);}
+      else{const hits=list.filter(n=>norm(n.name)===norm(m.name));if(hits.length===1)active.add(hits[0].id);}
+    }else{
+      const text=norm(stripScoreTags(m.mes).replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,''));
+      for(const [name,ids] of names){
+        if(ids.size!==1)continue;
+        const pattern=name.replace(/[.*+?^\${}()|[\]\\]/g,'\\export function parseGroupDiary(raw,targets,previous=new Map(),step=.6){');
+        if(new RegExp('(?:^|[^\\p{L}\\p{N}_])'+pattern+'(?:$|[^\\p{L}\\p{N}_])','u').test(text))active.add([...ids][0]);
+      }
+    }
+  }
+  // Oldest attempted hero first. This also rotates large native groups fairly.
+  const recency=new Map();
+  for(const cp of checkpoints||[]){
+    if(!Number.isInteger(cp?.before)||cp.before>chat.length||cp.before<1||cp.contextKey!==groupDiaryKey(chat,cp.before))continue;
+    for(const entry of cp.states||[])recency.set(entry.identity,Math.max(recency.get(entry.identity)||0,cp.before));
+  }
+  return list.filter(n=>active.has(n.id)).sort((a,b)=>(recency.get(groupDiaryIdentity(a))||0)-(recency.get(groupDiaryIdentity(b))||0)).slice(0,GROUP_DIARY_LIMIT);
+}
+
 export function parseGroupDiary(raw,targets,previous=new Map(),step=.6){
   const value=extractJson(raw);
   if(!Array.isArray(value?.characters))throw Error('Некорректный анализ персонажей');

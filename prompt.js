@@ -3,7 +3,7 @@ import { cfg, chatLoveData, loveData, RELATION_TYPES, MIN_SCORE, PROMPT_KEY, toa
 import { refreshWidget, pulseWidget, flipWidget } from './heart.js';
 import { stripOldTagsFromMessages, stripOldTagsFromPrompt, LS_TAG_RE } from './tagstrip.js';
 
-import { autoModeActive, autoTagScoring, buildAutoPrompt, reviewAutoMessage } from './slowburn-observer.js';
+import { autoModeActive, autoTagScoring, buildAutoPrompt, reviewAutoMessage, maybeAutoGroupDiary } from './slowburn-observer.js';
 import { reviewedRecord, branchRecord, tagStep, parseScoreTag, scoreTagText, autoScoreSource } from './slowburn-core.js';
 import { tagRules, groupDiaryStates, groupDiaryCue } from './slowburn-core.js';
 import { relationshipGuidance, initialColdStart } from './relationship-model.js';
@@ -767,6 +767,11 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderMilestones
     }
 
     saveSettingsDebounced(); updatePromptInjection();
+    if(type!=='ls-force-review'&&(native||c.groupMode)){
+      const ran=await maybeAutoGroupDiary(chat,d);
+      if(SillyTavern.getContext().chat!==chat||chatLoveData()!==d)return;
+      if(ran){updatePromptInjection();syncUI();return;}
+    }
 
     // Авто-регенерация правил (только живой путь)
     if (c.autoSuggestEnabled && !autoModeActive() && !native) {

@@ -35,6 +35,16 @@ const CYR = /[А-Яа-яЁё]/;
 // ─── Словарь RU → EN ─────────────────────────────────────────────────────────
 // Ключ — точная русская строка (текст узла, значение атрибута или текст тоста).
 export const DICT = {
+  'Автоанализ группы': 'Automatic group review',
+  'Интервал и AI': 'Interval & AI',
+  'Выключен': 'Off',
+  'Love Score выключен': 'Love Score is off',
+  'Выбери AI-профиль': 'Choose an AI profile',
+  'Выбрать AI-профиль': 'Choose AI profile',
+  'Ожидает активных героев': 'Waiting for active characters',
+  'Один пакет до 6 активных героев. Очки не меняются.': 'One batch of up to 6 active characters. Scores stay unchanged.',
+  'В группе настрой анализ героев в Обзоре.': 'Configure group reviews in Overview.',
+  'Для NPC настрой анализ героев в Обзоре.': 'Configure NPC reviews in Overview.',
   'Выбрать до 6': 'Select up to 6',
   'Снять выбор': 'Clear selection',
   'Очки не изменятся.': 'Scores stay unchanged.',
