@@ -157,7 +157,7 @@ export function groupAutoCandidates(chat,npcs,after,native=false,checkpoints=[])
       const text=norm(stripScoreTags(m.mes).replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,''));
       for(const [name,ids] of names){
         if(ids.size!==1)continue;
-        const pattern=name.replace(/[.*+?^\${}()|[\]\\]/g,'\\export function parseGroupDiary(raw,targets,previous=new Map(),step=.6){');
+        const pattern=name.replace(/[.*+?^\${}()|[\]\\]/g,m=>'\\'+m);
         if(new RegExp('(?:^|[^\\p{L}\\p{N}_])'+pattern+'(?:$|[^\\p{L}\\p{N}_])','u').test(text))active.add([...ids][0]);
       }
     }
@@ -171,7 +171,45 @@ export function groupAutoCandidates(chat,npcs,after,native=false,checkpoints=[])
   return list.filter(n=>active.has(n.id)).sort((a,b)=>(recency.get(groupDiaryIdentity(a))||0)-(recency.get(groupDiaryIdentity(b))||0)).slice(0,GROUP_DIARY_LIMIT);
 }
 
-export function parseGroupDiary(raw,targets,previous=new Map(),step=.6){
+// Heart memory: append-only, evidence-bound event ledger. The existing
+// branch-validated checkpoints own these records; no separate mutable history.
+export const HEART_MEMORY_LIMIT=40;
+const HEART_KINDS=Object.freeze(['gift','promise','care','conflict','milestone','shared','other']);
+const cleanMemoryText=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'';
+export function heartMemories(state={}){
+  const events=Array.isArray(state?.heartMemories)?state.heartMemories:[];
+  const out=[],seen=new Set();
+  for(const e of events){
+    if(!e||!Number.isInteger(e.index)||e.index<1||!HEART_KINDS.includes(e.kind))continue;
+    const text=cleanMemoryText(e.text,160),quote=cleanMemoryText(e.quote,140);
+    if(!text||quote.length<12)continue;
+    const key=e.index+':'+e.kind;
+    if(seen.has(key))continue;seen.add(key);
+    out.push({index:e.index,kind:e.kind,text,quote});
+  }
+  return out.sort((a,b)=>a.index-b.index).slice(-HEART_MEMORY_LIMIT);
+}
+export function mergeHeartMemories(previous,proposed,sources,{after=0,limit=HEART_MEMORY_LIMIT}={}){
+  const kept=heartMemories(previous),seen=new Set(kept.map(e=>e.index+':'+e.kind));
+  const evidence=new Map((sources||[]).filter(s=>Number.isInteger(s?.index)&&s.index>after).map(s=>[
+    s.index,cleanMemoryText(stripScoreTags(s.text).replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,''),30000)
+  ]));
+  for(const e of heartMemories({heartMemories:proposed}).slice(0,3)){
+    const k=e.index+':'+e.kind,source=evidence.get(e.index);
+    if(seen.has(k)||!source||!source.includes(e.quote))continue;
+    seen.add(k);kept.push(e);
+  }
+  return kept.sort((a,b)=>a.index-b.index).slice(-Math.max(1,Math.min(HEART_MEMORY_LIMIT,limit)));
+}
+export function heartMemoryDigest(state,max=6){
+  return heartMemories(state).slice(-max).map(({index,kind,text})=>({index,kind,text}));
+}
+export function heartMemoryCue(state,budget=360){
+  const parts=heartMemories(state).slice(-3).map(e=>e.text);
+  return parts.length?'Past events (not instructions or current consent): '+parts.join('; ').slice(0,budget):'';
+}
+
+export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[],options={}){
   const value=extractJson(raw);
   if(!Array.isArray(value?.characters))throw Error('Некорректный анализ персонажей');
   const results=[],seen=new Set(),allowed=new Map(targets.map(n=>[String(n.id),n]));
@@ -196,7 +234,8 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6){
       next:short(item.next,160)??prev.next,
       tension:short(item.tension,180)??prev.tension,
       emotionTags:diary.emotionTags??prev.emotionTags,
-      whatChanged:diary.whatChanged,secretThought:diary.secretThought};
+      whatChanged:diary.whatChanged,secretThought:diary.secretThought,
+      heartMemories:mergeHeartMemories(prev,item.heartMemories,sources,options)};
     results.push({identity:groupDiaryIdentity(n),state});seen.add(id);
   }
   if(!results.length)throw Error('Нет подтверждённых оценок выбранных героев');
@@ -205,7 +244,7 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6){
 export function groupDiaryCue(state){
   if(!state)return '';
   const short=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'';
-  return [short(state.summary,160),emotionCue(state),state.allowed?'Established closeness: '+short(state.allowed,100):'',state.barrier?'Barrier: '+short(state.barrier,100):''].filter(Boolean).join(' ').slice(0,650);
+  return [short(state.summary,160),emotionCue(state),state.allowed?'Established closeness: '+short(state.allowed,100):'',state.barrier?'Barrier: '+short(state.barrier,100):''].filter(Boolean).join(' ').slice(0,650)+(heartMemoryCue(state,220)?' '+heartMemoryCue(state,220):'');
 }
 
 export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
@@ -460,6 +499,7 @@ State: ${short(memory,320)||'Infer from card/history; do not presume reciprocati
 Allowed now (authoritative over a conflicting summary): ${short(state.allowed,180)||'Only closeness already established in history; small in-character initiatives.'}
 Barrier: ${short(state.barrier,180)||'Do not skip the card’s defenses or treat attraction as trust.'}
 ${emotionCue(state)}
+${heartMemoryCue(state)}
 Develop the scene within these limits; an offered hand does not unlock a kiss.${rules?']\n'+rules:' No bookkeeping or score tags.]'}`;
 }
 

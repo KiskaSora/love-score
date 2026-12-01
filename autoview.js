@@ -5,7 +5,7 @@ import { cfg, chatLoveData, getChatId, getNativeGroup, toast, escHtml, RELATION_
 import { getConnectionProfiles, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen, npcAvatarSource } from './ai.js';
 import { autoModeActive, forceAutoProfile, previewAutoReview, suggestMaxScore, getAutoReviewStatus, reviewGroupDiary, groupDiaryTargets, isGroupDiaryBusy, getGroupAutoStatus, configureGroupAuto } from './slowburn-observer.js';
 import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply, groupDiaryStates, GROUP_DIARY_LIMIT } from './slowburn-core.js';
-import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction } from './historyview.js';
+import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction, heartMemoryHTML } from './historyview.js';
 import { relationshipSettingsHTML, captureRelationshipInput, changeRelationshipSelection, handleRelationshipAction } from './relationshipview.js';
 import { autoStage, AUTO_STAGES, stagePoint } from './autostage.js';
 import { refreshWidget, paletteHeartColor, applyAppearance } from './heart.js';
@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.23';
+const EXT_VERSION = '1.17.0-beta.24';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -447,7 +447,7 @@ function renderOverviewHeroes(){
     ${npcs.length?npcs.map(n=>{
       const av=npcAvatarSource(n),score=Number(n.score)||0,max=Math.max(1,Number(n.maxScore)||100),pct=Math.min(100,Math.abs(score)/(score<0?100:max)*100),rt=RELATION_TYPES[n.relationType]||RELATION_TYPES.neutral,r=states.get(n.id);
       return `<details class="ls-hero-diary" data-nid="${escHtml(n.id)}"${opened.has(String(n.id))?' open':''}><summary class="ls-hero-row"><span class="ls-hero-avatar">${ico('fa-user')}${av?`<img src="${escHtml(av)}" alt="" onerror="this.style.display='none'">`:''}</span><span class="ls-hero-info"><b>${escHtml(n.name||'NPC')}</b><small>${escHtml(rt.label)}</small><span class="ls-hero-bar"><i style="width:${pct}%;background:var(--ls-${score<0?'blue':'rose'})"></i></span></span><strong style="color:var(--ls-${score<0?'blue':'rose'})">${escHtml(String(score))}<small>/${max}</small></strong>${ico('fa-chevron-down')}</summary>
-      <div class="ls-hero-diary-body">${r?`<div class="ls-dossier-meters">${meter(r,'liking','Симпатия','rose')}${meter(r,'trust','Доверие','blue')}${meter(r,'attraction','Притяжение','sand')}${meter(r,'attachment','Привязанность','sage')}</div>${part('Между вами сейчас',r.summary)}<details class="ls-fold" data-ls-fold="details"${innerOpened.has(n.id+':details')?' open':''}><summary>Подробнее об отношениях</summary>${part('Внутреннее противоречие',r.tension)}${part('Что изменилось',r.whatChanged)}${part('Память',r.memory)}${part('Личный барьер',r.barrier)}${part('Возможный следующий шаг',r.next)}${r.emotionTags?.length?`<div class="ls-chips">${r.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div>`:''}${r.secretThought?`<details class="ls-fold" data-ls-fold="thought"${innerOpened.has(n.id+':thought')?' open':''}><summary>${ico('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(r.secretThought)}</div></details>`:''}</details>`:'<div class="ls-hint">Эмоции пока не оценены.</div>'}
+      <div class="ls-hero-diary-body">${r?`<div class="ls-dossier-meters">${meter(r,'liking','Симпатия','rose')}${meter(r,'trust','Доверие','blue')}${meter(r,'attraction','Притяжение','sand')}${meter(r,'attachment','Привязанность','sage')}</div>${part('Между вами сейчас',r.summary)}<details class="ls-fold" data-ls-fold="details"${innerOpened.has(n.id+':details')?' open':''}><summary>Подробнее об отношениях</summary>${part('Внутреннее противоречие',r.tension)}${part('Что изменилось',r.whatChanged)}${part('Память',r.memory)}${part('Личный барьер',r.barrier)}${part('Возможный следующий шаг',r.next)}${r.emotionTags?.length?`<div class="ls-chips">${r.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div>`:''}${r.secretThought?`<details class="ls-fold" data-ls-fold="thought"${innerOpened.has(n.id+':thought')?' open':''}><summary>${ico('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(r.secretThought)}</div></details>`:''}</details>${heartMemoryHTML(r,{group:true,open:innerOpened.has(n.id+':memory')})}`:'<div class="ls-hint">Эмоции пока не оценены.</div>'}
       <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="hero-review-one" data-nid="${escHtml(n.id)}"${busy?' disabled':''}>${ico('fa-wand-magic-sparkles')} Анализ (AI)</button><button type="button" class="menu_button" data-ls-act="hero-open" data-nid="${escHtml(n.id)}">${ico('fa-sliders')} Параметры</button></div></div></details>`;
     }).join(''):'<div class="ls-hint">Пока нет персонажей</div>'}
     ${npcs.length?`<details class="ls-fold ls-hero-analysis"${analysisOpen?' open':''}><summary>${ico('fa-wand-magic-sparkles')} Анализ нескольких героев</summary><div class="ls-actions ls-hero-picks"><button type="button" class="menu_button" data-ls-act="heroes-select">Выбрать до 6</button><button type="button" class="menu_button" data-ls-act="heroes-clear">Снять выбор</button></div><div class="ls-hint">Очки не изменятся.</div><div class="ls-hero-selection">${npcs.map(n=>`<label class="checkbox_label"><input type="checkbox" class="ls-hero-select" value="${escHtml(n.id)}"${heroSelected.has(String(n.id))?' checked':''}${busy?' disabled':''}> <span>${escHtml(n.name)}</span></label>`).join('')}</div><button type="button" class="menu_button ls-hero-manage" data-ls-act="hero-review-batch"${busy||!heroSelected.size||heroSelected.size>GROUP_DIARY_LIMIT?' disabled':''}>${busy?'Анализ…':'Анализ (AI) · '+heroSelected.size+'/'+GROUP_DIARY_LIMIT}</button></details>`:''}
@@ -986,6 +986,18 @@ const AUTO_CSS = `
 .ls-panel-inner .ls-group-interval{display:flex;align-items:center;gap:7px;font-size:12px}
 .ls-panel-inner .ls-group-interval select{width:auto;min-width:55px;min-height:36px}
 .ls-panel-inner .ls-group-auto-head button:disabled{opacity:.55}
+
+.ls-panel-inner .ls-heart-memory>summary{gap:7px}
+.ls-memory-count{font-size:11px;font-weight:400;opacity:.7;margin-left:auto}
+.ls-panel-inner .ls-heart-memory>summary::after{margin-left:4px}
+.ls-memory-list{max-height:300px;overflow:auto;overscroll-behavior:contain}
+.ls-memory-entry{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--ls-line)}
+.ls-memory-icon{display:grid;place-items:center;flex:0 0 25px;height:25px;border-radius:8px;background:var(--ls-surface);font-size:12px}
+.ls-memory-text{flex:1;min-width:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.ls-memory-text>small{display:block;font-size:10px;opacity:.65;margin-bottom:3px}
+.ls-memory-source{font-size:11px;opacity:.8;margin-top:3px}
+.ls-memory-source>summary{cursor:pointer;min-height:26px;display:flex;align-items:center}
+.ls-memory-source q{display:block;padding:5px 0 5px 7px;border-left:1px solid var(--ls-line)}
 
 `;
 export function injectAutoStyles() {
