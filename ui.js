@@ -1,5 +1,5 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, defaultSettings, escHtml, getActiveInterp, toast, addToLog, roundScore, fmtScore, addScar, getActiveScars, getScoreHistory, getCurrentRoute, reanchorSnapshots, getCharKey, getCharName, getCharProfile, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData } from './config.js';
+import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, defaultSettings, escHtml, getActiveInterp, toast, addToLog, roundScore, fmtScore, addScar, getActiveScars, getScoreHistory, getCurrentRoute, reanchorSnapshots, getCharKey, getCharName, getCharProfile, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r } from './heart.js';
 import { updatePromptInjection, buildPrompt }            from './prompt.js';
 import { savePreset, importPresetFromJSON, exportPresetJSON, deletePreset, loadPresetUI, autoSnapshot, saveCharProfile, deleteCharProfile, applyCharProfileToCurrentChat } from './state.js';
@@ -429,10 +429,10 @@ export function settingsPanelHTML() {
   const heartStyleBlurChecked = (c.heartStyle||'svg') === 'blur' ? ' checked' : '';
 
   const groupContent = `
-    <div class="ls-hint">Отслеживай отношения с несколькими персонажами. Тяни записи из лорбука главного героя или создавай вручную. Данные хранятся отдельно для каждого чата.</div>
-    <div class="ls-hint">В нативной групповой беседе таверны участники добавляются в список сами, у каждого свой счёт. Модели уходит полный блок только для того, кто сейчас отвечает, остальные одной строкой. Его теги LOVE_SCORE и RELATION_TYPE записываются на него, основной счёт не трогается.</div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-group-enabled"><input type="checkbox" id="ls-group-enabled"${c.groupMode?' checked':''}><span>Включить режим окружения</span></label></div>
-    <div id="ls-group-body" style="${c.groupMode?'':'display:none'}">
+    <div id="ls-native-group-note" class="ls-pbox" style="display:none"><i class="fa-solid fa-users" style="color:var(--ls-blue,#91b2d0)"></i> Групповой чат · личные очки каждого героя</div>
+    <div class="ls-row" id="ls-group-toggle-row"><label class="checkbox_label" for="ls-group-enabled"><input type="checkbox" id="ls-group-enabled"${c.groupMode?' checked':''}><span>Включить режим окружения</span></label></div>
+    <details class="ls-fold"><summary>Как это работает</summary><div class="ls-hint">В группе каждый ответ меняет только счёт его автора. В одиночной карточке добавь NPC из лорбука или вручную. Данные раздельны по чатам.</div></details>
+    <div id="ls-group-body" style="${c.groupMode||getNativeGroup()?'':'display:none'}">
       <div class="ls-npc-add-row">
         <button id="ls-npc-from-lorebook" class="menu_button"><i class="fa-solid fa-book-open"></i> Из лорбука</button>
         <button id="ls-npc-add-manual" class="menu_button"><i class="fa-solid fa-pen-to-square"></i> Создать вручную</button>
@@ -1414,7 +1414,12 @@ export function syncUI() {
   updateCharPreview(getCurrentCharacterCard());
   renderChanges(); renderInterps(); renderMilestones(); renderScoreLog(); renderScars(); renderSparkline(); renderRoutes(); renderPresets();
   renderHeaderDash();
-  if (cfg().groupMode) renderGroupNpcs();
+  const native=getNativeGroup(),groupBody=el('ls-group-body'),groupToggle=el('ls-group-toggle-row'),groupNote=el('ls-native-group-note');
+  if(groupBody)groupBody.style.display=native||c.groupMode?'':'none';
+  if(groupToggle)groupToggle.style.display=native?'none':'';
+  if(groupNote)groupNote.style.display=native?'':'none';
+  if(native&&syncGroupRoster(chatLoveData()))saveSettingsDebounced();
+  if (c.groupMode||native) renderGroupNpcs();
   _updateGenLbCounter(); _syncSourceCards();
   refreshWidget();
   autoviewSync();
@@ -1687,7 +1692,7 @@ export function bindMainEvents() {
       const scroller=root.closest('.popup-content')||root.closest('.ls-fallback-overlay');
       if(scroller)scroller.scrollTop=0;
     }
-    if(tab==='group' && cfg().groupMode) setTimeout(()=>renderGroupNpcs(),40);
+    if(tab==='group' && (cfg().groupMode||getNativeGroup())) setTimeout(()=>renderGroupNpcs(),40);
     if(tab==='debug') setTimeout(renderDebug,60);
     if(tab==='storage') setTimeout(renderStorage,60);
   });

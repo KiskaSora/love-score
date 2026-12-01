@@ -1,10 +1,11 @@
 import { saveSettingsDebounced, setExtensionPrompt, extension_prompt_types } from '../../../../script.js';
-import { cfg, chatLoveData, loveData, RELATION_TYPES, MIN_SCORE, PROMPT_KEY, toast, addToLog, getActiveInterp, getPendingMilestones, roundScore, addScar, getActiveScars, getCurrentRoute, findMatchingRule, takeMsgSnapshot, restoreMsgSnapshot, takeFullState, restoreFullState, msgFp, getChat, getChatId, getAiMsgCount, getNativeGroup, npcMatches, syncGroupRoster, SNAP_CAP } from './config.js';
+import { cfg, chatLoveData, loveData, RELATION_TYPES, MIN_SCORE, PROMPT_KEY, toast, addToLog, getActiveInterp, getPendingMilestones, roundScore, addScar, getActiveScars, getCurrentRoute, findMatchingRule, takeMsgSnapshot, restoreMsgSnapshot, takeFullState, restoreFullState, msgFp, getChat, getChatId, getAiMsgCount, getNativeGroup, npcMatches, findNativeNpc, findNamedNpc, syncGroupRoster, SNAP_CAP } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget } from './heart.js';
 import { stripOldTagsFromMessages, stripOldTagsFromPrompt, LS_TAG_RE } from './tagstrip.js';
 
 import { autoModeActive, autoTagScoring, buildAutoPrompt, reviewAutoMessage } from './slowburn-observer.js';
 import { reviewedRecord, branchRecord, tagStep, parseScoreTag, scoreTagText, autoScoreSource } from './slowburn-core.js';
+import { tagRules } from './slowburn-core.js';
 import { relationshipGuidance, initialColdStart } from './relationship-model.js';
 
 // ─── Построение промпта ───────────────────────────────────────────────────────
@@ -15,7 +16,7 @@ let _speaker = null;
 export function onGroupGenerationStart(type, opts, dryRun) {
   try {
     const x = SillyTavern.getContext();
-    if (!x.groupId || !cfg().isEnabled || !cfg().groupMode) { _speaker = null; return; }
+    if (dryRun || !x.groupId || !cfg().isEnabled) { _speaker = null; return; }
     const ch = opts?.force_chid != null ? x.characters?.[opts.force_chid] : null;
     _speaker = ch ? { name: ch.name, avatar: ch.avatar } : null;
     updatePromptInjection();
@@ -24,8 +25,8 @@ export function onGroupGenerationStart(type, opts, dryRun) {
 export function resetGroupSpeaker() { _speaker = null; }
 
 function getSpeakerNpc(d, c) {
-  if (!_speaker || !c.groupMode || !getNativeGroup()) return null;
-  return (d.groupNpcs || []).find(n => npcMatches(n, _speaker.name, _speaker.avatar)) || null;
+  const g=getNativeGroup();if(!_speaker||!g)return null;
+  return findNativeNpc(d.groupNpcs,g.members,_speaker.name,_speaker.avatar);
 }
 // Копия данных чата, где «основной» счёт — счёт говорящего. buildPrompt только читает.
 function speakerView(real, sp) {
@@ -40,7 +41,15 @@ function speakerView(real, sp) {
 export function buildPrompt() {
   const c = cfg(), real = chatLoveData(); if (!c.isEnabled) return '';
   if (autoModeActive()) return buildAutoPrompt(real);
+  const native=getNativeGroup();
   const sp = getSpeakerNpc(real, c);
+  if(native){
+    if(sp){
+      const d=speakerView(real,sp);
+      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
+    }
+    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.';
+  }
   const d  = sp ? speakerView(real, sp) : real;
   const changes  = (d.scoreChanges         || []).filter(x => x.description.trim());
   const interps  = (d.scaleInterpretations || []).filter(x => x.description.trim());
@@ -238,7 +247,7 @@ export function updatePromptInjection() {
   try {
     const c = cfg();
     const depth = Math.max(0, Math.min(INJECT_DEPTH_MAX, parseInt(c.injectDepth, 10) || 0));
-    if (c.isEnabled && c.groupMode && getNativeGroup()) {
+    if (c.isEnabled && getNativeGroup()) {
       if (syncGroupRoster(chatLoveData())) { saveSettingsDebounced(); try { renderGroupNpcsHook?.(); } catch {} }
     }
     _lastInjected = c.isEnabled ? buildPrompt() : '';
@@ -307,7 +316,18 @@ function applyTagScore(d, c, text, S, msg) {
   S.refresh(); S.syncUI(); S.renderScoreLog();
 }
 
+function applyNativeGroupScore(d,c,text,S,msg,group){
+  const author=findNativeNpc(d.groupNpcs,group.members,msg?.name,msg?.original_avatar);
+  if(!author)return;
+  const st=tagStep({text,score:author.score,pace:c.autoSlowBurnPace,maxScore:author.maxScore,bigCD:author._autoBigCD});
+  author._autoBigCD=st.bigCD;
+  const before=author.score;
+  author.score=roundScore(Math.max(MIN_SCORE,Math.min(author.maxScore,before+st.delta)));
+  if(author.score!==before)S.renderGroupNpcs();
+}
 function applyScoring(d, c, text, S, aiIndex, msg) {
+  const native=getNativeGroup();
+  if(native){applyNativeGroupScore(d,c,text,S,msg,native);return;}
   const reviewed = msg ? branchRecord(getChat(), getChat().indexOf(msg)) : null;
   if (autoModeActive()&&autoScoreSource(reviewed,autoTagScoring())==='tags') { applyTagScore(d,c,text,S,msg); return; }
   if (msg?.extra?.lsAutoUnverified === msg?.mes) return;
@@ -496,15 +516,19 @@ function applyScoring(d, c, text, S, aiIndex, msg) {
   if (c.groupMode && (d.groupNpcs || []).length > 0) {
     const allNpcs = d.groupNpcs;
     let npcChanged = false;
-    const npcScoreMatches = [...text.matchAll(/<!--\s*\[NPC_SCORE:([^\]:]+):([+-]?\d+)\]\s*-->/gi)];
-    npcScoreMatches.forEach(m => {
-      const name = m[1].trim(), rawNpc = m[2];
-      const npc  = allNpcs.find(n => (n.nameEn||n.name).trim().toLowerCase() === name.toLowerCase() || n.name.trim().toLowerCase() === name.toLowerCase());
+    const clean=String(text||'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
+    const updates=new Map();
+    for(const m of clean.matchAll(/<!--\s*\[NPC_SCORE:([^\]:]+):\s*([+-]?\d+(?:[.,]\d+)?)\s*\]\s*-->/gi)){
+      const npc=findNamedNpc(allNpcs,m[1]);
+      if(npc&&Number.isFinite(Number(m[2].replace(',','.'))))updates.set(npc.id,{npc,rawNpc:m[2].replace(',','.')});
+    }
+    updates.forEach(({npc,rawNpc})=>{
+      const name=npc.name;
       if (npc) {
         const old = npc.score;
-        const newScore = rawNpc[0] === '+' ? old + parseInt(rawNpc, 10) : parseInt(rawNpc, 10);   // «+N» = дельта, иначе абсолют
-        const capped = c.gradualProgression ? Math.max(old - 2, Math.min(old + 2, newScore)) : newScore;   // как обещано в промпте: ±2 на NPC
-        npc.score = Math.max(MIN_SCORE, Math.min(capped, npc.maxScore));
+        const newScore = rawNpc[0] === '+' ? old + Number(rawNpc) : Number(rawNpc);
+        const capped = c.gradualProgression ? Math.max(old - 2, Math.min(old + 2, newScore)) : newScore;
+        npc.score = roundScore(Math.max(MIN_SCORE, Math.min(capped, npc.maxScore)));
         if (npc.score !== old) {
           const ndelta = npc.score - old;
           S.toast('info', (npc.name||name)+': '+(ndelta>0?'+':'')+ndelta+' → '+npc.score);
@@ -522,10 +546,10 @@ function applyScoring(d, c, text, S, aiIndex, msg) {
         }
       }
     });
-    const npcTypeMatches = [...text.matchAll(/<!--\s*\[NPC_TYPE:([^\]:]+):([\w]+)\]\s*-->/gi)];
+    const npcTypeMatches = [...clean.matchAll(/<!--\s*\[NPC_TYPE:([^\]:]+):([\w]+)\]\s*-->/gi)];
     npcTypeMatches.forEach(m => {
       const name = m[1].trim(), key = m[2].toLowerCase();
-      const npc  = allNpcs.find(n => (n.nameEn||n.name).trim().toLowerCase() === name.toLowerCase() || n.name.trim().toLowerCase() === name.toLowerCase());
+      const npc  = findNamedNpc(allNpcs,name);
       if (npc && RELATION_TYPES[key] && key !== npc.relationType) {
         npc.relationType = key;
         S.toast('info', (npc.name||name)+' → '+RELATION_TYPES[key].label);
@@ -663,7 +687,7 @@ export function resetStreamBuf() { _streamText = ''; }
 function restoreTagsFromStream(msg) {
   const buf = _streamText; _streamText = '';
   if (!buf || cfg().restoreStreamTag === false) return false;
-  const auto=autoModeActive();
+  const auto=autoModeActive()||!!getNativeGroup();
   if(auto?!!parseScoreTag(msg.mes):(LOVE_SCORE_TAG.test(msg.mes||'')||!LOVE_SCORE_TAG.test(buf)))return false;
   const tag=auto?scoreTagText(buf):null;
   const tags = auto?(tag?[tag[0]]:[]):buf.match(new RegExp(LS_TAG_RE.source, 'gi'));
@@ -687,6 +711,8 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderMilestones
     let text = msg.mes || '';
     const d = chatLoveData();
     const c = cfg();
+    const native=getNativeGroup();
+    if(native)syncGroupRoster(d);
     if (restored) toast('info', 'Тег счёта был вырезан из поста после стриминга — Love Score вернул его из стрима.');
 
     // Рерол/свайп: то же сообщение перегенерировано — откатить эффект отклонённого
@@ -733,14 +759,14 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderMilestones
 
     // Модель не вписала тег счёта вообще — раньше это молча проходило мимо,
     // и юзер не понимал, почему очки не сдвинулись. Явно сигналим об этом.
-    if (!autoModeActive() && !LOVE_SCORE_TAG.test(text) && !reviewedRecord(msg)) {
+    if (!native && !autoModeActive() && !LOVE_SCORE_TAG.test(text) && !reviewedRecord(msg)) {
       toast('warning', 'В ответе нет тега счёта — Love Score не обновился в этом посте.');
     }
 
     saveSettingsDebounced(); updatePromptInjection();
 
     // Авто-регенерация правил (только живой путь)
-    if (c.autoSuggestEnabled && !autoModeActive()) {
+    if (c.autoSuggestEnabled && !autoModeActive() && !native) {
       c._autoSuggestMsgCounter = (c._autoSuggestMsgCounter || 0) + 1;
       const interval = Math.max(5, parseInt(c.autoSuggestInterval) || 20);
       saveSettingsDebounced();
@@ -786,7 +812,7 @@ export function onMessageSwiped(mesId, ui) {
         toast, pulse: pulseWidget, flip: flipWidget, refresh: refreshWidget,
         syncUI(){}, renderScoreLog(){}, renderMilestones(){}, renderGroupNpcs(){},
       }, getChat().slice(0, idx + 1).filter(m => m && !m.is_user).length, msg);
-      if (!autoModeActive() && !LOVE_SCORE_TAG.test(msg.mes || '') && !reviewedRecord(msg)) {
+      if (!getNativeGroup() && !autoModeActive() && !LOVE_SCORE_TAG.test(msg.mes || '') && !reviewedRecord(msg)) {
         toast('warning', 'В этом варианте свайпа нет тега счёта — Love Score не обновился.');
       }
     }
@@ -857,6 +883,23 @@ export function onMessageDeleted(newLen, ui) {
     if (!shifted) {
       restoreMsgSnapshot(d, c, stack[cut].snap);   // точный откат к состоянию «до удалённого поста»
       d._msgSnapshots = stack.slice(0, cut);
+    } else if(getNativeGroup()){
+      const entry=stack[cut];
+      const anchor=cut>0?fpIndexOf(chat,stack[cut-1].key):entry.idx===0?-1:fpIndexOf(chat,entry.key)-1;
+      if(anchor>=-1&&(cut===0?entry.idx===0||fpIndexOf(chat,entry.key)>=0:anchor>=0)){
+        const main=d.score,log=d.scoreLog;
+        restoreMsgSnapshot(d,c,entry.snap);d.score=main;d.scoreLog=log;
+        d._msgSnapshots=stack.slice(0,cut);
+        for(let i=anchor+1;i<chat.length;i++){
+          const m=chat[i];if(!m||m.is_user||m.is_system)continue;
+          d._msgSnapshots.push({idx:i,key:msgFp(m),snap:takeMsgSnapshot(d,c)});
+          applyScoring(d,c,m.mes||'',SILENT,0,m);
+        }
+        d._msgSnapshots=d._msgSnapshots.slice(-SNAP_CAP);
+      }else{
+        reindexSnapshots(d,chat);
+        toast('warning','Не удалось безопасно пересчитать старую группу. Очки сохранены.');
+      }
     } else {
       recomputeFromChat(d, c);                      // сдвиг индексов — пересчёт из чата
     }

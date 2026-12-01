@@ -188,9 +188,31 @@ export function getNativeGroup() {
 
 const _lc = v => String(v || '').trim().toLowerCase();
 export function npcMatches(n, name, avatar) {
-  return !!((avatar && n.avatar && n.avatar === avatar) || (name && (_lc(n.name) === _lc(name) || _lc(n.nameEn) === _lc(name))));
+  if(avatar&&n.avatar)return n.avatar===avatar;
+  return !!(name&&(_lc(n.name)===_lc(name)||_lc(n.nameEn)===_lc(name)));
 }
 
+// Identity: a native card is identified by its avatar filename, never by a
+// display name when two cards share that name. Legacy entries may be adopted only
+// when both the roster name and the unbound saved entry are unambiguous.
+export function findNativeNpc(npcs,members,name,avatar){
+  const cards=Array.isArray(members)?members:[];
+  const list=Array.isArray(npcs)?npcs:[];
+  if(avatar){
+    if(!cards.some(m=>m.avatar===avatar))return null;
+    const matches=list.filter(n=>n.avatar===avatar);
+    return matches.length===1?matches[0]:null;
+  }
+  const matches=cards.filter(m=>_lc(m.name)===_lc(name));
+  if(!name||matches.length!==1)return null;
+  const found=list.filter(n=>n.avatar===matches[0].avatar);
+  return found.length===1?found[0]:null;
+}
+export function findNamedNpc(npcs,name){
+  if(!String(name||'').trim())return null;
+  const matches=(npcs||[]).filter(n=>npcMatches(n,name));
+  return matches.length===1?matches[0]:null;
+}
 // Авто-ростер: участники нативной группы становятся NPC со своим счётом.
 // Вышедших из группы не удаляем — данные не теряем. Возвращает true, если что-то добавили.
 export function syncGroupRoster(d) {
@@ -198,8 +220,12 @@ export function syncGroupRoster(d) {
   if (!d.groupNpcs) d.groupNpcs = [];
   let changed = false;
   for (const m of g.members) {
-    const ex = d.groupNpcs.find(n => npcMatches(n, m.name, m.avatar));
-    if (ex) { if (!ex.avatar) { ex.avatar = m.avatar; changed = true; } continue; }
+    const exact=d.groupNpcs.filter(n=>n.avatar===m.avatar);
+    if(exact.length)continue;
+    const legacy=d.groupNpcs.filter(n=>!n.avatar&&npcMatches(n,m.name));
+    if(legacy.length===1&&g.members.filter(x=>_lc(x.name)===_lc(m.name)).length===1){
+      legacy[0].avatar=m.avatar;changed=true;continue;
+    }
     d.groupNpcs.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: m.name, nameEn: m.name,
       relationType: 'neutral', score: 0, maxScore: d.maxScore || 100, avatarUrl: '', description: '', avatar: m.avatar, auto: true });
     changed = true;
@@ -305,7 +331,7 @@ export function takeMsgSnapshot(d, c) {
   snap.logLen     = (d.scoreLog   || []).length;
   snap.milestones = (d.milestones || []).map(m => ({ threshold: m.threshold, done: !!m.done }));
   snap.scars      = (d.scars      || []).map(s => ({ id: s.id, healed: !!s.healed }));
-  snap.groupNpcs  = (d.groupNpcs  || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType }));
+  snap.groupNpcs  = (d.groupNpcs  || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0 }));
   snap._autoSuggestMsgCounter = c._autoSuggestMsgCounter || 0;
   return snap;
 }
@@ -357,7 +383,7 @@ export function restoreMsgSnapshot(d, c, snap) {
       const was = new Map(snap.groupNpcs.map(n => [n.id, n]));
       (d.groupNpcs || []).forEach(n => {
         const w = was.get(n.id);
-        if (w) { n.score = w.score; n.relationType = w.relationType; }
+        if (w) { n.score = w.score; n.relationType = w.relationType; if('_autoBigCD'in w)n._autoBigCD=w._autoBigCD; }
       });
     }
   }
@@ -404,7 +430,7 @@ export function reanchorSnapshots(d, patch = {}) {
     }
     // Панель NPC — целиком ручная зона: после правки текущее состояние и есть база.
     if (patch.npcsFromCurrent && Array.isArray(s.groupNpcs) && !_isFullNpcs(s.groupNpcs))
-      s.groupNpcs = (d.groupNpcs || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType }));
+      s.groupNpcs = (d.groupNpcs || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0 }));
   }
 }
 

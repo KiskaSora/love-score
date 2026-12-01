@@ -713,10 +713,11 @@ export function renderGroupNpcs() {
   const ct = document.getElementById('ls-group-list'); if (!ct) return;
   const npcs = groupNpcs();
   if (!npcs.length) { ct.innerHTML = '<div class="ls-group-empty"><i class="fa-solid fa-user-slash" style="margin-right:6px;"></i>Окружение пустое</div>'; return; }
+  const openIds=new Set([...ct.querySelectorAll('.ls-npc-options[open]')].map(e=>e.dataset.nid));
   ct.innerHTML = npcs.map(npc => {
     const rt = RELATION_TYPES[npc.relationType||'neutral'] || RELATION_TYPES.neutral;
     const [r,g,b] = _h2r(rt.color);
-    const scoreColor = npc.score < 0 ? '#4ec900' : rt.color;
+    const scoreColor = npc.score < 0 ? '#91b2d0' : '#ce91a4';
     const avInner = npc.avatarUrl
       ? `<img class="ls-npc-av-img" src="${escHtml(npc.avatarUrl)}" alt="" onerror="this.outerHTML='<div class=\\'ls-npc-av-ph\\'><i class=\\'fa-solid fa-user\\'></i></div>'">`
       : `<div class="ls-npc-av-ph"><i class="fa-solid fa-user"></i></div>`;
@@ -724,8 +725,8 @@ export function renderGroupNpcs() {
       return `<span class="ls-npc-rt-btn ls-rt-${k}${npc.relationType===k?' ls-rt-active':''}" data-nid="${npc.id}" data-rt="${k}" title="${v.label}" style="color:${v.color}"><i class="fa-solid ${v.icon||'fa-heart'}"></i></span>`;
     }).join('');
     const isNeg = npc.score < 0;
-    const barBaseColor = isNeg ? '#4ec900' : rt.color;
-    const barDeepColor = isNeg ? '#1a5500' : rt.deep;
+    const barBaseColor = isNeg ? '#91b2d0' : '#ce91a4';
+    const barDeepColor = isNeg ? '#627f9d' : '#a65f78';
     const [br,bg,bb] = _h2r(barBaseColor);
     const [dr,dg,db] = _h2r(barDeepColor);
     let barHTML;
@@ -762,7 +763,7 @@ export function renderGroupNpcs() {
         <button class="menu_button ls-npc-del-btn" data-nid="${npc.id}" title="Убрать из окружения"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="ls-npc-bar-wrap">${barHTML}</div>
-      <div class="ls-npc-fields">
+      <details class="ls-fold ls-npc-options" data-nid="${escHtml(npc.id)}"${openIds.has(String(npc.id))?' open':''}><summary>Параметры персонажа</summary><div class="ls-npc-fields">
         ${npc.fromLorebook ? `<label class="ls-npc-lb-toggle" title="Описание уже есть в лорбуке — повторный инжект не нужен">
           <input type="checkbox" class="ls-npc-skip-desc" data-nid="${npc.id}" ${npc.skipDescInject?'checked':''}>
           <span style="font-size:10px;opacity:.55;"><i class="fa-solid fa-book" style="margin-right:3px;color:#a78bfa;"></i>Описание из лорбука — не дублировать в промпт</span>
@@ -779,7 +780,7 @@ export function renderGroupNpcs() {
             <span style="font-size:11px;opacity:.55;">за +1</span>
           </span>
         </div>
-      </div>
+      </div></details>
     </div>`;
   }).join('');
   bindGroupNpcEvents();

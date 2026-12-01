@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.16';
+const EXT_VERSION = '1.17.0-beta.17';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -128,7 +128,9 @@ export function applyAutoClasses() {
   document.querySelectorAll('.ls-panel-inner').forEach(r => {
     r.classList.toggle('ls-auto-on', on);
     r.classList.remove('ls-collapsed');   // кнопки сворачивания шапки больше нет
-    r.classList.toggle('ls-simple', !!c.simpleView);
+    r.classList.toggle('ls-simple', !!c.simpleView&&!getNativeGroup());
+    r.classList.toggle('ls-native-group',!!getNativeGroup());
+    const overview=r.querySelector('[data-pane="overview"]');if(overview)overview.dataset.groupNote=getNativeGroup()?'Открой вкладку «Окружение», чтобы увидеть личные очки героев.':'';
     r.classList.toggle('ls-reveal-manual', _reveal);
     const act = r.querySelector('.ls-nav-tab.active');
     if (act && getComputedStyle(act).display === 'none') r.querySelector('.ls-nav-tab[data-tab="overview"]')?.click();
@@ -147,9 +149,9 @@ function renderAutoCard() {
   if (bl) {
     const on = c.autoSlowBurn === true;
     const why = !on ? '' : !c.isEnabled ? 'Love Score выключен (галочка «Включено» на вкладке «Обзор»).'
-      : c.groupMode ? 'Сейчас включён режим окружения: в нём работает обычный ручной режим, поэтому всё выглядит по-старому.'
-      : getNativeGroup() ? 'Это групповой чат: в группах авто-режим не работает, пока открыт этот чат.' : '';
-    bl.innerHTML = why ? `<div class="ls-retry">${ico('fa-triangle-exclamation', 'color:#e8923a')} <b>Авто-режим включён, но не работает.</b><div class="ls-hint" style="margin:4px 0">${why}</div>${c.isEnabled && c.groupMode ? `<button type="button" class="menu_button" data-ls-act="group-off">${ico('fa-users-slash')} Выключить режим окружения</button>` : ''}</div>` : '';
+      : getNativeGroup() ? 'В группе работают отдельные очки героев. Эмоциональный AI-пересмотр пока доступен только в одиночных чатах.'
+      : c.groupMode ? 'Окружение: отдельные очки NPC. Автоматический эмоциональный пересмотр пока недоступен.' : '';
+    bl.innerHTML = why ? `<div class="ls-retry">${ico('fa-triangle-exclamation', 'color:#e8923a')} <b>Авто-режим включён, но не работает.</b><div class="ls-hint" style="margin:4px 0">${why}</div>${c.isEnabled && c.groupMode && !getNativeGroup() ? `<button type="button" class="menu_button" data-ls-act="group-off">${ico('fa-users-slash')} Выключить режим окружения</button>` : ''}</div>` : '';
   }
   const pf = $id('ls-auto-prefill'); if (pf) pf.checked = c.autoPrefill === true;
   const nt = $id('ls-auto-nothink'); if (nt) nt.checked = c.autoNoThink === true;
@@ -193,7 +195,7 @@ function renderWizard() {
   const host = $id('ls-auto-wizard'); if (!host) return;
   const c = cfg(), d = chatLoveData(), profiles = getConnectionProfiles();
   const s1 = !!c.genProfileId && profiles.some(p => p.id === c.genProfileId), s2 = c.autoSlowBurn === true, s3 = !!d._autoProfile?.text;
-  if (c.autoWizardHidden || (s1 && s2 && s3)) { host.innerHTML = ''; return; }
+  if (getNativeGroup() || c.autoWizardHidden || (s1 && s2 && s3)) { host.innerHTML = ''; return; }
   const n = (done, i) => `<span class="ls-wiz-n${done ? ' done' : ''}">${done ? ico('fa-check') : i}</span>`;
   const opts = '<option value="">— выбрать —</option>' + profiles.map(p => `<option value="${escHtml(p.id)}"${p.id === c.genProfileId ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
   host.innerHTML = `<div class="ls-wizard">
@@ -815,6 +817,15 @@ const AUTO_CSS = `
 .ls-extra-meters{padding:5px 0 2px}
 .ls-dossier-tension{border-left:2px solid var(--ls-rose);background:color-mix(in srgb,var(--ls-rose) 7%,transparent);padding:8px 10px;margin:8px 0;border-radius:0 9px 9px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .ls-dossier-tension small{display:block;color:var(--ls-rose);font-size:11px;margin-bottom:3px}
+
+/* Native groups use member cards, not the legacy single-heart summary. */
+.ls-native-group .ls-dash-heart,.ls-native-group .ls-dash-chip,.ls-native-group .ls-dash-spark,.ls-native-group #ls-sparkline-section,.ls-native-group [data-pane="overview"]>.ls-hide-auto,.ls-native-group [data-pane="overview"]>.ls-fold{display:none!important}
+.ls-native-group [data-pane="overview"]::after{content:attr(data-group-note);font-size:12px}
+.ls-panel-inner .ls-npc-options{margin:6px 8px 8px}
+.ls-panel-inner .ls-npc-rt-row{flex-wrap:wrap}
+.ls-panel-inner .ls-npc-names{flex-wrap:wrap;min-width:0}
+.ls-panel-inner .ls-npc-names input{min-width:0;max-width:100%}
+@media(max-width:560px){.ls-panel-inner .ls-npc-meta{flex-wrap:wrap}.ls-panel-inner .ls-npc-body{min-width:0}.ls-panel-inner .ls-npc-top{gap:6px;padding:8px}.ls-panel-inner .ls-npc-score-row{flex-wrap:wrap}}
 
 `;
 export function injectAutoStyles() {

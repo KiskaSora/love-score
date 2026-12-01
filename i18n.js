@@ -35,6 +35,10 @@ const CYR = /[А-Яа-яЁё]/;
 // ─── Словарь RU → EN ─────────────────────────────────────────────────────────
 // Ключ — точная русская строка (текст узла, значение атрибута или текст тоста).
 export const DICT = {
+  'Групповой чат · личные очки каждого героя': 'Group chat · individual scores',
+  'Параметры персонажа': 'Character settings',
+  'В группе работают отдельные очки героев. Эмоциональный AI-пересмотр пока доступен только в одиночных чатах.': 'Group members have individual scores. Emotional AI reviews are currently available in solo chats only.',
+  'Окружение: отдельные очки NPC. Автоматический эмоциональный пересмотр пока недоступен.': 'Surroundings: individual NPC scores. Automatic emotional reviews are not yet available.',
   'Эмоции подробнее': 'Emotions in detail',
   'Романтическое притяжение': 'Romantic attraction',
   'Привязанность': 'Attachment',
