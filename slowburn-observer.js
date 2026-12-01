@@ -109,7 +109,7 @@ const HEART_MEMORY_GUIDE="Heart memory: optionally return \"heartMemories\":[{\"
 const REVIEW_SYSTEM=AUTO_POLICY+`
 Observe only. NEVER rewrite or return replacement prose. Return ONLY JSON:
 {"delta":number,"breakthrough":boolean,"evidence":"exact quote from supplied prior/player text for a breakthrough",
-"reason":"short reason in conversation language","summary":"max 200 characters: current relationship in story language","memory":"max 1200 characters: feelings, trust, readiness,
+"reason":"one short concrete sentence in conversation language, aim for 6–12 words and at most 100 characters; no lists or scene recap","summary":"max 200 characters: current relationship in story language","memory":"max 1200 characters: feelings, trust, readiness,
 boundaries, obstacle, next small initiative and earned turning points already rewarded",
 "meters":{"feelings":0-10,"trust":0-10,"readiness":0-10,"liking":0-10,"attraction":0-10,"attachment":0-10,"hurt":0-10},"tension":"max 180 characters: unresolved emotional contradiction, or empty if none","next":"max 160 characters: the next small believable initiative",
 "allowed":"max 180 characters: current earned closeness, character-specific",
