@@ -53,7 +53,7 @@ export function relationshipOverviewHTML(){
  ${detail('Внутреннее противоречие',r?.tension)}
  ${detail('Что изменилось',diary.whatChanged)}
  ${diary.emotionTags?.length?`<div class="ls-diary-part"><small>Эмоциональная память</small><div class="ls-chips">${diary.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div></div>`:''}
- ${diary.secretThought?`<details class="ls-fold ls-secret-thought"><summary>${icon('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(diary.secretThought)}</div></details>`:''}
+ ${diary.secretThought?`<details class="ls-fold ls-secret-thought" id="ls-overview-thought"><summary>${icon('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(diary.secretThought)}</div></details>`:''}
  ${r?.next?`<div class="ls-dossier-next"><small>${icon('fa-seedling')} Возможный следующий шаг</small><div>${escHtml(r.next)}</div></div>`:''}
  <div class="ls-dossier-meters ls-extra-meters">${meter('feelings','Чувства','rose')}${meter('readiness','Готовность к близости','sage')}${meter('hurt','Нерешённая обида','muted')}</div>
  <details class="ls-fold" id="ls-overview-boundaries"><summary>Границы и память</summary>${detail('Установленная близость',r?.allowed||'Определяется прожитой историей.')}${detail('Личный барьер',r?.barrier||'Границы из карточки персонажа.')}${detail('Память',r?.memory)}<div class="ls-hint">Очки не определяют готовность к близости.</div></details></details>

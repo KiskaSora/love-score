@@ -1,6 +1,6 @@
 import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster } from './config.js';
 import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
-import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary } from './slowburn-core.js';
+import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary, compactGroupDiary } from './slowburn-core.js';
 import { relationshipCue, relationshipGuidance } from './relationship-model.js';
 let epoch=0;
 const pending=new WeakSet();
@@ -329,7 +329,7 @@ export async function reviewGroupDiary(ids){
     if(ticket!==epoch||getChatId()!==chatId||chatLoveData()!==d||!cfg().isEnabled||cfg().genProfileId!==profileId||ctx.chat!==chat||chat.length!==before||groupDiaryKey(chat)!==contextKey||current.map(groupDiaryIdentity).join('\n')!==identity){
       throw Error('Чат или герои изменились. Анализ не сохранён');
     }
-    d._groupDiary=[...(Array.isArray(d._groupDiary)?d._groupDiary:[]),{before,contextKey,states,at:Date.now()}].slice(-24);
+    d._groupDiary=compactGroupDiary([...(Array.isArray(d._groupDiary)?d._groupDiary:[]),{before,contextKey,states,at:Date.now()}],chat,groupDiaryTargets(d));
     return {updated:states.length,total:targets.length};
   }finally{groupDiaryPending.delete(d);emit('idle');}
 }

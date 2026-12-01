@@ -1004,7 +1004,7 @@ export function renderSparkline() {
   const X = i => (pad + i*(W-2*pad)/(pts.length-1)).toFixed(1);
   const Y = v => (H-pad - ((v-lo)/rng)*(H-2*pad)).toFixed(1);
   const path = pts.map((v,i) => (i?'L':'M')+X(i)+' '+Y(v)).join(' ');
-  const up = pts[pts.length-1] >= pts[0], col = up ? '#5ad15a' : '#e85a5a';
+  const up=pts[pts.length-1]>=pts[0],colors=appearanceColors(),col=up?colors.sage:colors.rose;
   let zero = '';
   if (lo < 0 && hi > 0) { const zy = Y(0); zero = '<line x1="'+pad+'" y1="'+zy+'" x2="'+(W-pad)+'" y2="'+zy+'" stroke="rgba(255,255,255,.16)" stroke-width="1" stroke-dasharray="3 3"/>'; }
   const last = pts[pts.length-1];
@@ -1037,8 +1037,8 @@ export function renderHeaderDash() {
   const tr = document.getElementById('ls-dash-trend');
   if (tr) {
     const diff = c.showTrend!==false&&pts.length>=2 ? pts[pts.length-1]-pts[pts.length-2] : 0;
-    if (diff > 0)      { tr.innerHTML = '<i class="fa-solid fa-arrow-trend-up"></i>';   tr.style.color = '#69d66b'; tr.style.display = ''; }
-    else if (diff < 0) { tr.innerHTML = '<i class="fa-solid fa-arrow-trend-down"></i>'; tr.style.color = '#e85a5a'; tr.style.display = ''; }
+    if (diff > 0)      { tr.innerHTML = '<i class="fa-solid fa-arrow-trend-up"></i>';   tr.style.color=appearanceColors().sage; tr.style.display = ''; }
+    else if (diff < 0) { tr.innerHTML = '<i class="fa-solid fa-arrow-trend-down"></i>'; tr.style.color=appearanceColors().rose; tr.style.display = ''; }
     else tr.style.display = 'none';
   }
   const spark = document.getElementById('ls-dash-spark');
@@ -1050,7 +1050,7 @@ export function renderHeaderDash() {
       const X = i => (pad + i*(W-2*pad)/(pts.length-1)).toFixed(1);
       const Y = v => (H-pad - ((v-lo)/rng)*(H-2*pad)).toFixed(1);
       const line = pts.map((v,i) => X(i)+','+Y(v)).join(' ');
-      const up = pts[pts.length-1] >= pts[0], col = up ? '#ff5e7e' : '#e85a5a';
+      const up=pts[pts.length-1]>=pts[0],colors=appearanceColors(),col=up?colors.sage:colors.rose;
       spark.innerHTML = '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none"><polyline points="'+line+'" fill="none" stroke="'+col+'" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>';
       spark.style.display = '';
     } else { spark.innerHTML = ''; spark.style.display = 'none'; }
@@ -1667,7 +1667,7 @@ export function bindMainEvents() {
     document.querySelectorAll('.ls-rt-select.ls-rt-open').forEach(s=>s.classList.remove('ls-rt-open'));
   });
   // AI events
-  $(document).off('change','#ls-gen-profile-select').on('change','#ls-gen-profile-select', function(){cfg().genProfileId=this.value;saveSettingsDebounced();});
+  $(document).off('change','#ls-gen-profile-select').on('change','#ls-gen-profile-select', function(){cfg().genProfileId=this.value;saveSettingsDebounced();autoviewSync();});
   $(document).off('click','#ls-refresh-profiles').on('click','#ls-refresh-profiles', function(){
     const sel=document.getElementById('ls-gen-profile-select'); if(!sel) return;
     const list=getConnectionProfiles(), cur=cfg().genProfileId;

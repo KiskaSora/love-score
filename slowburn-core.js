@@ -99,9 +99,28 @@ export function groupDiaryIdentity(n){
 export function groupDiaryKey(chat,before=chat.length){
   return branchKey(chat.slice(0,before).map(m=>({...m,name:JSON.stringify([m?.name,m?.original_avatar||''])})));
 }
+export function compactGroupDiary(checkpoints,chat,npcs,limit=24){
+  const all=Array.isArray(checkpoints)?checkpoints:[],tail=all.slice(-limit),older=all.slice(0,Math.max(0,all.length-limit));
+  const wanted=new Set((npcs||[]).map(groupDiaryIdentity)),found=new Set(),keys=new Map();
+  const valid=cp=>{
+    if(!Number.isInteger(cp?.before)||cp.before<1||cp.before>chat.length||!Array.isArray(cp.states))return false;
+    if(!keys.has(cp.before))keys.set(cp.before,groupDiaryKey(chat,cp.before));
+    return cp.contextKey===keys.get(cp.before);
+  };
+  for(const cp of tail)if(valid(cp))for(const e of cp.states)if(e?.state&&wanted.has(e.identity))found.add(e.identity);
+  const retained=[];
+  for(const cp of older.reverse()){
+    if(found.size>=wanted.size)break;
+    if(!valid(cp))continue;
+    const states=cp.states.filter(e=>e?.state&&wanted.has(e.identity)&&!found.has(e.identity));
+    if(states.length){states.forEach(e=>found.add(e.identity));retained.unshift({...cp,states});}
+  }
+  return [...retained,...tail];
+}
+
 export function groupDiaryStates(d,chat,npcs=d?.groupNpcs||[]){
   const out=new Map(),wanted=new Map(npcs.map(n=>[groupDiaryIdentity(n),n.id])),keys=new Map();
-  for(const cp of (Array.isArray(d?._groupDiary)?d._groupDiary:[]).slice(-24).reverse()){
+  for(const cp of (Array.isArray(d?._groupDiary)?d._groupDiary:[]).slice().reverse()){
     if(!Number.isInteger(cp?.before)||cp.before<1||cp.before>chat.length||!Array.isArray(cp.states))continue;
     if(!keys.has(cp.before))keys.set(cp.before,groupDiaryKey(chat,cp.before));
     if(cp.contextKey!==keys.get(cp.before))continue;
