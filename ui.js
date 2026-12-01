@@ -882,6 +882,56 @@ export function panelPopupHTML() {
   return `<div id="ls-popup-root" class="ls-popup-root">${settingsPanelHTML().inner}</div>`;
 }
 
+// A viewport-sized sheet, independent of the currently visible tab.
+export function sheetMetrics(width,height,visualHeight,visualTop=0){
+  if(width>560)return null;
+  const vh=Math.max(1,Math.min(height,Number.isFinite(visualHeight)&&visualHeight>0?visualHeight:height));
+  return {height:Math.floor(vh*.90),bottom:Math.max(0,Math.round(height-vh-(Number(visualTop)||0)))};
+}
+export function outsideSheet(e,surface){
+  if(e.target!==surface)return false;
+  const r=surface.getBoundingClientRect();
+  return e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom;
+}
+function bindSheetDismiss(surface,bar,close,isOutside){
+  let start=null,closing=false;
+  const requestClose=()=>{
+    if(closing)return;
+    closing=true;
+    try{Promise.resolve(close()).catch(e=>{closing=false;console.error('[LoveScore] close panel',e);});}
+    catch(e){closing=false;console.error('[LoveScore] close panel',e);}
+  };
+  const down=e=>{start=e.isPrimary!==false&&e.button===0&&isOutside(e)?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;};
+  const cancel=()=>{start=null;};
+  const click=e=>{
+    const p=start;start=null;
+    if(!p||!isOutside(e)||Math.hypot(e.clientX-p.x,e.clientY-p.y)>12)return;
+    e.preventDefault();e.stopPropagation();requestClose();
+  };
+  surface.addEventListener('pointerdown',down);
+  surface.addEventListener('pointercancel',cancel);
+  surface.addEventListener('click',click);
+  bar.addEventListener('click',e=>{
+    if(!e.target.closest?.('[data-ls-dismiss]'))return;
+    e.preventDefault();e.stopPropagation();requestClose();
+  });
+  return ()=>{surface.removeEventListener('pointerdown',down);surface.removeEventListener('pointercancel',cancel);surface.removeEventListener('click',click);};
+}
+function installSheet(shell,surface,close,isOutside){
+  const bar=document.createElement('div');bar.className='ls-sheet-bar';
+  const label=escHtml(tr('Закрыть панель'));
+  bar.innerHTML='<button type="button" class="ls-sheet-handle" data-ls-dismiss aria-label="'+label+'" title="'+label+'"><span></span></button><button type="button" class="ls-sheet-x" data-ls-dismiss aria-label="'+label+'" title="'+label+'"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
+  shell.prepend(bar);shell.classList.add('ls-sheet-ready');
+  const fit=()=>{
+    const vv=window.visualViewport,m=sheetMetrics(window.innerWidth,window.innerHeight,vv?.height,vv?.offsetTop);
+    if(m){shell.style.setProperty('--ls-sheet-height',m.height+'px');shell.style.setProperty('--ls-sheet-bottom',m.bottom+'px');}
+    else{shell.style.removeProperty('--ls-sheet-height');shell.style.removeProperty('--ls-sheet-bottom');}
+  };
+  fit();window.addEventListener('resize',fit);window.visualViewport?.addEventListener('resize',fit);window.visualViewport?.addEventListener('scroll',fit);
+  const unbind=bindSheetDismiss(surface,bar,close,isOutside);
+  return ()=>{unbind();window.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('scroll',fit);};
+}
+
 let _lsPopupOpen = false;
 // Открыть панель Love Score в адаптивном попапе (wand-меню)
 export async function openLoveScorePanel() {
@@ -900,25 +950,12 @@ export async function openLoveScorePanel() {
       });
       // Класс на корне попапа для наших медиа-стилей
       try { popup.dlg?.classList?.add('ls-popup-wide'); } catch {}
-      // FIX мобилки: жёстко ограничиваем высоту окна реальной высотой экрана (в px), скроллится только контент
-      const fit = () => { try {
-        const dlg = popup.dlg; if (!dlg || !dlg.isConnected) return;
-        const content = dlg.querySelector('.popup-content'); if (!content) return;
-        if (window.innerWidth > 560) { dlg.style.removeProperty('max-height'); content.style.removeProperty('max-height'); return; }
-        const vv = window.visualViewport;
-        const vh = Math.min(window.innerHeight, vv && vv.height ? vv.height : 1e9);
-        const maxH = Math.floor(vh * 0.92);
-        const cs = getComputedStyle(dlg);
-        const ctrl = dlg.querySelector('.popup-controls');
-        const reserved = (ctrl ? ctrl.offsetHeight + 8 : 0) + (parseFloat(cs.paddingTop)||0) + (parseFloat(cs.paddingBottom)||0) + 34;
-        dlg.style.setProperty('max-height', maxH + 'px', 'important');
-        dlg.style.setProperty('overflow', 'hidden', 'important');
-        content.style.setProperty('max-height', Math.max(160, maxH - reserved) + 'px', 'important');
-        content.style.setProperty('overflow-y', 'auto', 'important');
-      } catch {} };
-      [0, 80, 300].forEach(t => setTimeout(fit, t));
-      window.addEventListener('resize', fit);
-      try { window.visualViewport?.addEventListener('resize', fit); } catch {}
+      // Use the host Popup completion path so the modal stack and promise are cleaned up.
+      let cleanupSheet=null;
+      if(popup.dlg)cleanupSheet=installSheet(popup.dlg,popup.dlg,()=>{
+        if(typeof popup.completeAffirmative==='function')return popup.completeAffirmative();
+        const ok=popup.dlg.querySelector('.popup-button-ok');if(ok)ok.click();else throw Error('Кнопка закрытия недоступна');
+      },e=>outsideSheet(e,popup.dlg));
       // Контент в DOM — навешиваем обработчики и синхронизируем
       let initialized=false,observer=null,initTimer=null;
       const init=()=>{const root=document.getElementById('ls-popup-root');if(!root?.isConnected||initialized)return false;initialized=true;try{bindMainEvents();syncUI();observer=observeTree(root);}catch(e){console.error('[LoveScore] panel init',e);toast('warning','Ошибка панели: '+String(e.message||e));}return true;};
@@ -926,7 +963,7 @@ export async function openLoveScorePanel() {
         const showing=popup.show();
         if(!init()){let tries=0;initTimer=setInterval(()=>{if(init()||++tries>=25)clearInterval(initTimer);},40);}
         await showing;
-      }finally{clearInterval(initTimer);observer?.disconnect();window.removeEventListener('resize',fit);try{window.visualViewport?.removeEventListener('resize',fit);}catch{}}
+      }finally{clearInterval(initTimer);observer?.disconnect();cleanupSheet?.();}
 
     } finally { _lsPopupOpen = false; }
     return;
@@ -940,10 +977,14 @@ export async function openLoveScorePanel() {
   ov.innerHTML = `<div class="ls-fallback-modal"><button type="button" class="ls-fallback-close menu_button"><i class="fa-solid fa-xmark" style="margin-right:5px;"></i>Закрыть</button>${panelPopupHTML()}</div>`;
   document.body.appendChild(ov);
   _lsPopupOpen = true;
-  const close = () => { ov.remove(); _lsPopupOpen = false; };
-  ov.addEventListener('click', e => { if (e.target === ov) close(); });
-  ov.querySelector('.ls-fallback-close')?.addEventListener('click', close);
-  try { bindMainEvents(); syncUI(); observeTree(ov); } catch(e){ console.error('[LoveScore]', e); toast('warning','Ошибка панели: '+String(e.message||e)); }
+  let observer=null,cleanupSheet=null;
+  const close=()=>{cleanupSheet?.();observer?.disconnect();document.removeEventListener('keydown',escape);ov.remove();_lsPopupOpen=false;};
+  const escape=e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){e.preventDefault();close();}};
+  const modal=ov.querySelector('.ls-fallback-modal');
+  cleanupSheet=installSheet(modal,ov,close,e=>e.target===ov);
+  document.addEventListener('keydown',escape);
+  ov.querySelector('.ls-fallback-close')?.addEventListener('click',close);
+  try { bindMainEvents(); syncUI(); observer=observeTree(ov); } catch(e){ console.error('[LoveScore]', e); toast('warning','Ошибка панели: '+String(e.message||e)); }
 }
 
 // ─── Рендер секций ────────────────────────────────────────────────────────────
@@ -1767,7 +1808,7 @@ export function bindMainEvents() {
     nav?.classList.remove('ls-menu-open');
     if(more){more.setAttribute('aria-expanded','false');more.classList.toggle('active',!!this.closest('.ls-nav-extra'));}
     if(window.innerWidth<=560){
-      const scroller=root.closest('.popup-content')||root.closest('.ls-fallback-overlay');
+      const scroller=root.closest('.popup-content')||root.closest('.ls-fallback-modal .ls-popup-root')||root.closest('.ls-fallback-overlay');
       if(scroller)scroller.scrollTop=0;
     }
     if(tab==='group' && (cfg().groupMode||getNativeGroup())) setTimeout(()=>renderGroupNpcs(),40);

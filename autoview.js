@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.27';
+const EXT_VERSION = '1.17.0-beta.28';
 let diagnosticChecks=null;
 const renderFaults=new Set();
 export function diagHTML() {
@@ -1054,6 +1054,33 @@ const AUTO_CSS = `
 .ls-panel-inner .ls-memory-actions .menu_button{min-width:36px;min-height:36px;margin:0;padding:5px;border-radius:8px;touch-action:manipulation}
 .ls-memory-pin[aria-pressed="true"]{color:var(--ls-sand)!important;border-color:var(--ls-sand)!important}
 .ls-memory-delete{opacity:.7}.ls-memory-delete:hover{opacity:1;color:var(--ls-rose)}
+
+/* beta.28: stable mobile sheet; one scroll area, real dismiss controls. */
+.ls-sheet-ready::before{display:none!important;content:none!important}
+.ls-sheet-bar{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 42px;min-height:42px;width:100%;box-sizing:border-box;z-index:11}
+.ls-sheet-bar button{appearance:none;-webkit-appearance:none;display:grid;place-items:center;min-height:40px;border:0!important;background:transparent!important;box-shadow:none!important;text-shadow:none!important;color:var(--SmartThemeBodyColor,#eee);cursor:pointer;touch-action:manipulation;padding:0!important}
+.ls-sheet-handle{width:100%;max-width:180px}
+.ls-sheet-handle span{display:block;width:40px;height:4px;border-radius:4px;background:currentColor;opacity:.5;pointer-events:none}
+.ls-sheet-x{position:absolute;right:0;top:0;width:44px;font-size:18px}
+.ls-sheet-bar button:focus-visible{outline:2px solid var(--ls-blue,#91b2d0);outline-offset:-3px;border-radius:8px}
+@media(max-width:560px){
+ dialog.ls-sheet-ready[open],.ls-fallback-modal.ls-sheet-ready{
+  display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;
+  box-sizing:border-box!important;position:fixed!important;inset:auto 6px var(--ls-sheet-bottom,0px) 6px!important;
+  width:calc(100vw - 12px)!important;max-width:calc(100vw - 12px)!important;
+  height:var(--ls-sheet-height,90dvh)!important;max-height:var(--ls-sheet-height,90dvh)!important;min-height:0!important;
+  margin:0!important;padding:4px 12px max(10px,env(safe-area-inset-bottom))!important;
+  transform:none!important;border-radius:18px 18px 0 0!important;overflow:hidden!important;
+ }
+ dialog.ls-sheet-ready .popup-body{display:flex!important;flex-direction:column!important;flex:1 1 0%!important;min-height:0!important;max-height:100%!important;height:auto!important;overflow:hidden!important}
+ dialog.ls-sheet-ready .popup-content,.ls-fallback-modal.ls-sheet-ready>.ls-popup-root{
+  flex:1 1 0%!important;min-height:0!important;max-height:none!important;height:auto!important;overflow-y:auto!important;overflow-x:hidden!important;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+ }
+ dialog.ls-sheet-ready .popup-controls,.ls-fallback-modal.ls-sheet-ready>.ls-fallback-close{display:none!important}
+ .ls-sheet-ready .ls-panel-inner{padding-bottom:8px!important}
+ .ls-fallback-overlay:has(>.ls-sheet-ready){overflow:hidden!important;padding:0!important}
+}
 
 `;
 export function injectAutoStyles() {
