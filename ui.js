@@ -4,7 +4,7 @@ import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearan
 import { updatePromptInjection, getCurrentInjection }            from './prompt.js';
 import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, getConnectionProfiles, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
 import { observeTree, tr } from './i18n.js';
-import { autoCardHTML, autoProfilePaneHTML, storageDangerHTML, diagHTML, autoviewSync, autoviewDash, bindAutoView } from './autoview.js';
+import { autoCardHTML, autoProfilePaneHTML, storageDangerHTML, diagHTML, autoviewSync, autoviewDash, bindAutoView, renderAutoLog } from './autoview.js';
 
 // ─── Стили ────────────────────────────────────────────────────────────────────
 export function injectStyles() {
@@ -175,12 +175,7 @@ input[type=range].ls-size-slider{flex:1;accent-color:var(--SmartThemeBodyColor,#
 #ls-char-avatar.ls-avatar-hidden{display:none;}
 #ls-char-avatar-name{font-size:13px;font-weight:600;color:var(--SmartThemeBodyColor,#eee);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px;}
 #ls-gen-status{font-size:11px;color:var(--SmartThemeBodyColor,#aaa);opacity:.6;margin-top:5px;min-height:15px;line-height:1.4;}
-.ls-log-entry{display:flex;align-items:center;gap:8px;padding:4px 8px;margin-bottom:2px;border-radius:4px;font-size:11px;}
-.ls-log-delta{font-size:12px;font-weight:800;min-width:36px;white-space:nowrap;}
-.ls-log-reason{color:var(--SmartThemeBodyColor,#ccc);opacity:.7;line-height:1.4;flex:1;min-width:0;}
-.ls-log-date{font-size:9px;opacity:.35;white-space:nowrap;margin-left:auto;padding-left:4px;}
 .ls-log-clear{padding:2px 8px!important;min-width:unset!important;font-size:10px!important;opacity:.4;}
-#ls-score-log{max-height:230px;overflow-y:auto;}
 .ls-log-clear:hover{opacity:.8;}
 #ls-debug-prompt{width:100%;box-sizing:border-box;min-height:140px;max-height:320px;overflow-y:auto;resize:vertical;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.07);border-radius:6px;color:rgba(180,255,180,.8);font-family:'Courier New',monospace;font-size:10px;line-height:1.6;padding:10px;white-space:pre-wrap;word-break:break-word;outline:none;}
 .ls-debug-block{margin-bottom:12px;}
@@ -447,10 +442,9 @@ export function settingsPanelHTML() {
       <div class="ls-sparkline-label">Динамика очков</div>
       <div id="ls-sparkline"></div>
     </div>
-    <details class="ls-fold"><summary><i class="fa-solid fa-clock-rotate-left"></i> История очков</summary>
-    <div class="ls-actions"><button type="button" id="ls-log-clear" class="menu_button ls-log-clear">Очистить историю</button></div>
-    <div id="ls-score-log"></div></details>
-    <details class="ls-fold ls-show-auto"><summary><i class="fa-solid fa-clock-rotate-left"></i> История оценок</summary><div id="ls-auto-log"></div></details>
+    <details class="ls-fold"><summary><i class="fa-solid fa-clock-rotate-left"></i> История оценок</summary>
+    <div class="ls-actions"><button type="button" id="ls-log-clear" class="menu_button ls-log-clear">Очистить историю очков</button></div>
+    <div id="ls-auto-log"></div></details>
 `;
 
   // Развитие отношений и внешний вид
@@ -718,21 +712,7 @@ export async function openLoveScorePanel() {
 }
 
 // ─── Рендер секций ────────────────────────────────────────────────────────────
-export function renderScoreLog() {
-  const ct = document.getElementById('ls-score-log'); if (!ct) return;
-  const log = (loveData().scoreLog || []);
-  if (!log.length) { ct.innerHTML = '<div style="font-size:11px;opacity:.3;padding:5px 6px;">Пока пусто</div>'; return; }
-  ct.innerHTML = log.map(e => {
-    const pos = e.delta > 0, neg = e.delta < 0;
-    const dc  = pos ? '#6ee86e' : neg ? '#ff6b6b' : '#b0b0b0', bg = pos ? 'rgba(80,200,80,.06)' : neg ? 'rgba(220,60,60,.06)' : 'rgba(180,180,180,.03)';
-    const arr = pos ? '↑' : neg ? '↓' : '→', sig = e.sign || (e.delta >= 0 ? '+'+e.delta : String(e.delta));
-    return '<div class="ls-log-entry" style="background:'+bg+';">'
-      +'<span class="ls-log-delta" style="color:'+dc+';">'+arr+'&thinsp;'+escHtml(sig)+'</span>'
-      +((e.reason||'').trim() ? '<span class="ls-log-reason">'+(e.npcName?'<b>'+escHtml(e.npcName)+'</b>: ':'')+escHtml(e.reason)+'</span>' : '<span class="ls-log-reason" style="opacity:.6;font-style:italic;">Модель не указала причину</span>')
-      +(e.date ? '<span class="ls-log-date">'+escHtml(e.date)+'</span>' : '')
-      +'</div>';
-  }).join('');
-}
+export function renderScoreLog() { renderAutoLog(); }
 
 export function renderSparkline() {
   const sec = document.getElementById('ls-sparkline-section'), ct = document.getElementById('ls-sparkline');
@@ -882,7 +862,7 @@ export function syncUI() {
   const sz = el('ls-size'), lb = el('ls-size-label'); if (sz) { sz.value = c.widgetSize||64; if(lb) lb.textContent=(c.widgetSize||64)+'px'; }
   syncLookControls();
   updateCharPreview(getCurrentCharacterCard());
-  renderScoreLog();renderSparkline();
+  renderSparkline();
   renderHeaderDash();
   const native=getNativeGroup(),groupBody=el('ls-group-body'),groupToggle=el('ls-group-toggle-row'),groupNote=el('ls-native-group-note');
   if(groupBody)groupBody.style.display=native||c.groupMode?'':'none';
