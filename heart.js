@@ -168,8 +168,19 @@ export function clamp(val, lo, hi) { return Math.max(lo, Math.min(hi, val)); }
 
 // A native group has no shared romantic score. Display the last identifiable speaker.
 export function widgetRelationshipView(d=loveData(),group=getNativeGroup(),chat=getChat()){
-  if(!group)return {data:d,label:cfg().groupMode?'Главная карточка':''};
-  const members=group.members||[],npcs=d.groupNpcs||[];
+  const npcs=d.groupNpcs||[];
+  if(!group){
+    // A single card needs no redundant label. With tracked NPCs, identify the
+    // main card by its actual name, not a generic placeholder.
+    if(!cfg().groupMode||!npcs.some(n=>typeof n?.name==='string'&&n.name.trim()))return {data:d,label:''};
+    let name='';
+    try{
+      const ctx=SillyTavern.getContext(), id=ctx.characterId;
+      if(id!=null&&id!=='')name=String(ctx.characters?.[id]?.name||'').trim();
+    }catch{}
+    return {data:d,label:name};
+  }
+  const members=group.members||[];
   let npc=null;
   for(let i=chat.length-1;i>=0&&!npc;i--){
     const m=chat[i];if(!m||m.is_user||m.is_system)continue;
@@ -177,7 +188,7 @@ export function widgetRelationshipView(d=loveData(),group=getNativeGroup(),chat=
   }
   if(!npc){for(const m of members){npc=findNativeNpc(npcs,members,m.name,m.avatar);if(npc)break;}}
   if(!npc)return {data:{score:0,maxScore:Math.max(1,d.maxScore||100),relationType:'neutral',scoreLog:[]},label:'Группа',empty:true};
-  return {data:{...npc,scoreLog:(d.scoreLog||[]).filter(e=>String(e.npcId)===String(npc.id)).map(({npcId,...e})=>e)},label:npc.name||'Персонаж'};
+  return {data:{...npc,scoreLog:(d.scoreLog||[]).filter(e=>String(e.npcId)===String(npc.id)).map(({npcId,...e})=>e)},label:members.length>1?(npc.name||'Персонаж'):''};
 }
 export function updateWidgetGlow(rt, isNeg, d=widgetRelationshipView().data) {
   const c = cfg();
