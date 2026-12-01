@@ -385,7 +385,7 @@ export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
   if(value.meters&&typeof value.meters==='object'&&!Array.isArray(value.meters))for(const k of METER_KEYS){const n=meterNumber(value.meters[k]);if(n!==undefined)meters[k]=n;}
   const next=typeof value.next==='string'?normalize(value.next).slice(0,200):'';
   return {...value,breakthrough,evidence:breakthrough?evidence:'',delta:Math.round(Math.max(-capDown,Math.min(cap,value.delta))*10)/10,
-    reason:value.reason.replace(/[\[\]\r\n:]/g,' ').slice(0,100),memory:value.memory.trim(),
+    reason:value.reason.replace(/\s+/g,' ').trim().slice(0,1000),memory:value.memory.trim(),
     meters:Object.keys(meters).length?meters:undefined,tension:tensionText(value.tension),...diaryFields(value),next,
     summary:typeof value.summary==='string'?normalize(value.summary).slice(0,240):'',
     boundaryEvidence:evidence.length>=12&&normalize(source).includes(evidence)?evidence:'',
@@ -471,7 +471,7 @@ export function parseScoreTag(text, score = 0) {
   const raw=m[1].replace(',','.'),n=Number(raw);
   const signed=raw[0]==='+'||raw[0]==='-';
   const delta=n===0?0:signed?n:n-score;
-  return {delta,signed,reason:(m[2]||'').replace(/\s+/g,' ').trim().slice(0,120)};
+  return {delta,signed,reason:(m[2]||'').replace(/\s+/g,' ').trim().slice(0,1000)};
 }
 // A saved score-producing mode belongs to the selected reply, not the current UI setting.
 export function autoScoreSource(record, tagsPreferred=true) {
@@ -495,7 +495,7 @@ export function tagRules(score, maxScore, pace = 'slow') {
   return `[SCORING — hidden bookkeeping, not part of the story. Score now ${score} / ${maxScore}.
 After the finished in-character reply, outside any reasoning/thinking block, append exactly one tag on the last line: <!-- [LOVE_SCORE:+X:reason] -->
 X = signed CHANGE for THIS reply only (examples: +${typ}, -1, 0), never the new total. Use 0 for genuinely unchanged moments; omit ":reason" when 0. Place the hidden comment after any required infoblock or story metadata, not inside it.
-For EVERY non-zero change, reason is REQUIRED: one concise concrete explanation (up to 120 characters) in the story language naming the player's action and why it mattered to this character. Never omit it or use a generic phrase like 'relationship improved'.
+For EVERY non-zero change, reason is REQUIRED: one short concrete sentence (aim for 6–12 words, at most 100 characters; no lists or recap) in the story language naming the player's action and why it mattered to this character. Never omit it or use a generic phrase like 'relationship improved'.
 Decide it logically from what happened in the story, not from message count or time:
 - Award only what the PLAYER earned this turn by a concrete action or choice that matters to THIS character (card, boundaries, history): fitting care, a kept promise, respecting a boundary, honest vulnerability, a real sacrifice. Typical +${typ}; a clearly meaningful moment up to +${cap}; a personally meaningful gift or mutual activity can count when it demonstrates understanding, effort or an earned connection; one rare turning point up to +${big}, not more often than every ${BIG_COOLDOWN} replies.
 - 0 for small talk, routine scenes, an attempt the character did not return, anything the assistant invented, an event already rewarded, generic flattery, gifts without personal meaning, shock or repeated pressure.
