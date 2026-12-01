@@ -4,7 +4,7 @@ import { refreshWidget, pulseWidget, flipWidget } from './heart.js';
 import { stripOldTagsFromMessages, stripOldTagsFromPrompt, LS_TAG_RE } from './tagstrip.js';
 
 import { autoModeActive, autoTagScoring, buildAutoPrompt, reviewAutoMessage } from './slowburn-observer.js';
-import { reviewedRecord, branchRecord, tagStep } from './slowburn-core.js';
+import { reviewedRecord, branchRecord, tagStep, parseScoreTag, scoreTagText, autoScoreSource } from './slowburn-core.js';
 import { relationshipGuidance, initialColdStart } from './relationship-model.js';
 
 // ─── Построение промпта ───────────────────────────────────────────────────────
@@ -293,11 +293,7 @@ function routeTagsToNpc(text, npc) {
 function applyTagScore(d, c, text, S, msg) {
   const clampS = v => roundScore(Math.max(MIN_SCORE, Math.min(d.maxScore, v)));
   const rec = msg ? branchRecord(getChat(), getChat().indexOf(msg)) : null;
-  if (rec && rec.delta) {
-    const b0 = d.score; d.score = clampS(b0 + rec.delta);
-    if (d.score !== b0) { addToLog(d, roundScore(d.score - b0), rec.reason); S.pulse(); }
-  }
-  const st = tagStep({ text, score: d.score, pace: c.autoSlowBurnPace, maxScore: d.maxScore, bigCD: d._autoBigCD });
+  const st = tagStep({ text, score: d.score, pace: rec?.scorePace||c.autoSlowBurnPace, maxScore: d.maxScore, bigCD: d._autoBigCD });
   d._autoBigCD = st.bigCD;
   if (st.delta !== 0) {
     const ov = d.score; d.score = clampS(ov + st.delta);
@@ -312,9 +308,9 @@ function applyTagScore(d, c, text, S, msg) {
 }
 
 function applyScoring(d, c, text, S, aiIndex, msg) {
-  if (autoTagScoring()) { applyTagScore(d, c, text, S, msg); return; }
-  if (msg?.extra?.lsAutoUnverified === msg?.mes) return;
   const reviewed = msg ? branchRecord(getChat(), getChat().indexOf(msg)) : null;
+  if (autoModeActive()&&autoScoreSource(reviewed,autoTagScoring())==='tags') { applyTagScore(d,c,text,S,msg); return; }
+  if (msg?.extra?.lsAutoUnverified === msg?.mes) return;
   if (reviewed) {
     const before = d.score;
     d.score = roundScore(Math.max(MIN_SCORE, Math.min(d.maxScore, before + reviewed.delta)));
@@ -576,7 +572,7 @@ function recomputeFromChat(d, c) {
 
   // В чате нет ни одного тега — счёт ведут вручную (или теги стёрли при
   // редактировании). Обнулять нечего: сохраняем состояние, чиним только индексы.
-  if (!aiMsgs.some(m => { const r=branchRecord(chat,chat.indexOf(m)); return (r&&!r.local)||((!autoModeActive()||autoTagScoring())&&ANY_LS_TAG.test(m.mes||'')); })) { reindexSnapshots(d, chat); return false; }
+  if (!aiMsgs.some(m => { const r=branchRecord(chat,chat.indexOf(m)); return (r&&!r.local)||(autoModeActive()?autoScoreSource(r,autoTagScoring())==='tags'&&!!parseScoreTag(m.mes):ANY_LS_TAG.test(m.mes||'')); })) { reindexSnapshots(d, chat); return false; }
 
   // Что пересчёт восстановить не сможет — забираем до сброса.
   const manual    = manualScoreOffset(d);
@@ -667,8 +663,10 @@ export function resetStreamBuf() { _streamText = ''; }
 function restoreTagsFromStream(msg) {
   const buf = _streamText; _streamText = '';
   if (!buf || cfg().restoreStreamTag === false) return false;
-  if (LOVE_SCORE_TAG.test(msg.mes || '') || !LOVE_SCORE_TAG.test(buf)) return false;
-  const tags = buf.match(new RegExp(LS_TAG_RE.source, 'gi'));
+  const auto=autoModeActive();
+  if(auto?!!parseScoreTag(msg.mes):(LOVE_SCORE_TAG.test(msg.mes||'')||!LOVE_SCORE_TAG.test(buf)))return false;
+  const tag=auto?scoreTagText(buf):null;
+  const tags = auto?(tag?[tag[0]]:[]):buf.match(new RegExp(LS_TAG_RE.source, 'gi'));
   if (!tags?.length) return false;
   const fixed = String(msg.mes || '').replace(/\s+$/, '') + '\n' + tags.join('\n');
   msg.mes = fixed;
@@ -683,8 +681,9 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderMilestones
   try {
     const chat = typeof SillyTavern?.getContext === 'function' ? SillyTavern.getContext().chat : window.chat;
     if (!chat?.length) return;
-    const msg = chat[chat.length-1]; if (!msg || msg.is_user) return;
-    const restored = (autoModeActive() && !autoTagScoring()) ? false : restoreTagsFromStream(msg);
+    const msg = chat[chat.length-1]; if (!msg || msg.is_user || msg.is_system) return;
+    const prior=branchRecord(chat,chat.length-1),tagMode=autoModeActive()&&autoScoreSource(prior,autoTagScoring())==='tags';
+    const restored = type==='ls-force-review'||(autoModeActive()&&!tagMode) ? false : restoreTagsFromStream(msg);
     let text = msg.mes || '';
     const d = chatLoveData();
     const c = cfg();
@@ -719,11 +718,10 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderMilestones
       syncUI, renderScoreLog, renderMilestones, renderGroupNpcs,
     };
     // Режим тегов: сердечко двигается сразу, не дожидаясь пересмотра AI (он идёт после и очки не трогает).
-    const tagMode = autoTagScoring();
     if (tagMode) applyScoring(d, c, text, liveS, getAiMsgCount(), msg);
 
     if (autoModeActive()) {
-      if (!await reviewAutoMessage(msg, d.score, {force:type === 'ls-force-review'})) { saveSettingsDebounced(); updatePromptInjection(); return; }
+      if (!await reviewAutoMessage(msg, d.score, {force:type === 'ls-force-review',scoreMode:tagMode?'tags':'review',scorePace:prior?.scorePace||c.autoSlowBurnPace})) { saveSettingsDebounced(); updatePromptInjection(); return; }
       if (SillyTavern.getContext().chat !== chat || chat[chat.length-1] !== msg || chatLoveData() !== d) return;
       text = msg.mes || '';
       const snapshot = stack.find(e => e.idx === idx);
@@ -735,7 +733,7 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderMilestones
 
     // Модель не вписала тег счёта вообще — раньше это молча проходило мимо,
     // и юзер не понимал, почему очки не сдвинулись. Явно сигналим об этом.
-    if (!LOVE_SCORE_TAG.test(text) && (autoTagScoring() || (!reviewedRecord(msg) && !autoModeActive()))) {
+    if (!autoModeActive() && !LOVE_SCORE_TAG.test(text) && !reviewedRecord(msg)) {
       toast('warning', 'В ответе нет тега счёта — Love Score не обновился в этом посте.');
     }
 
@@ -772,7 +770,7 @@ export function onMessageSwiped(mesId, ui) {
     const chat = getChat();
     const idx = Number.isInteger(mesId) ? mesId : chat.length - 1;
     const msg = chat[idx];
-    if (!msg || msg.is_user) return;
+    if (!msg || msg.is_user || msg.is_system || (autoModeActive()&&idx<(d._autoFloor||0))) return;
     const entry = (d._msgSnapshots || []).find(e => e.idx === idx);
     if (!entry) return;                        // базы нет — счёт этого поста не наш
 
@@ -788,7 +786,7 @@ export function onMessageSwiped(mesId, ui) {
         toast, pulse: pulseWidget, flip: flipWidget, refresh: refreshWidget,
         syncUI(){}, renderScoreLog(){}, renderMilestones(){}, renderGroupNpcs(){},
       }, getChat().slice(0, idx + 1).filter(m => m && !m.is_user).length, msg);
-      if (!LOVE_SCORE_TAG.test(msg.mes || '') && (autoTagScoring() || (!reviewedRecord(msg) && !autoModeActive()))) {
+      if (!autoModeActive() && !LOVE_SCORE_TAG.test(msg.mes || '') && !reviewedRecord(msg)) {
         toast('warning', 'В этом варианте свайпа нет тега счёта — Love Score не обновился.');
       }
     }

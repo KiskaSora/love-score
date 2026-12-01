@@ -4,7 +4,7 @@ import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getChatId, getNativeGroup, toast, escHtml } from './config.js';
 import { getConnectionProfiles, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
 import { autoModeActive, forceAutoProfile, previewAutoReview, suggestMaxScore, getAutoReviewStatus } from './slowburn-observer.js';
-import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN } from './slowburn-core.js';
+import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply } from './slowburn-core.js';
 import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction } from './historyview.js';
 import { relationshipSettingsHTML, captureRelationshipInput, changeRelationshipSelection, handleRelationshipAction } from './relationshipview.js';
 import { autoStage, AUTO_STAGES, stagePoint } from './autostage.js';
@@ -27,9 +27,9 @@ export function autoCardHTML(c, hintsHtml = '') {
     </div>
     <div id="ls-auto-blocked"></div>
     <div class="ls-auto-only">
-      <select id="ls-auto-pace" style="display:none"><option value="slow"${c.autoSlowBurnPace !== 'very_slow' ? ' selected' : ''}>Медленный</option><option value="very_slow"${c.autoSlowBurnPace === 'very_slow' ? ' selected' : ''}>Очень медленный</option></select>
+      <select id="ls-auto-pace" style="display:none"><option value="slow"${!['very_slow','balanced'].includes(c.autoSlowBurnPace)?' selected':''}>Медленный</option><option value="very_slow"${c.autoSlowBurnPace==='very_slow'?' selected':''}>Очень медленный</option><option value="balanced"${c.autoSlowBurnPace==='balanced'?' selected':''}>Умеренный</option></select>
       <div class="ls-seg" id="ls-score-seg"><button type="button" data-ls-act="scoremode" data-v="tags">Каждый ответ</button><button type="button" data-ls-act="scoremode" data-v="review">По пересмотру AI</button></div>
-      <div class="ls-seg" id="ls-pace-seg"><button type="button" data-ls-act="pace" data-v="slow">Медленный</button><button type="button" data-ls-act="pace" data-v="very_slow">Очень медленный</button></div>
+      <div class="ls-seg" id="ls-pace-seg"><button type="button" data-ls-act="pace" data-v="very_slow">Очень медленный</button><button type="button" data-ls-act="pace" data-v="slow">Медленный</button><button type="button" data-ls-act="pace" data-v="balanced">Умеренный</button></div>
       <div id="ls-pace-scale" class="ls-pace-scale"></div>
       <div class="ls-setup-row"><label for="ls-auto-interval">Пересмотр AI</label><select id="ls-auto-interval" class="ls-num-input"><option value="10">Раз в 10 ответов</option><option value="15">Раз в 15 ответов</option><option value="20">Раз в 20 ответов</option><option value="30">Раз в 30 ответов</option><option value="50">Раз в 50 ответов</option></select></div>
       <div class="ls-chips" id="ls-auto-chips"></div>
@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.14';
+const EXT_VERSION = '1.17.0-beta.15';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -138,7 +138,7 @@ export function applyAutoClasses() {
 
 // ─── Карточка режима: темп, шкала, чипы ───────────────────────────────────────
 function renderAutoCard() {
-  const c = cfg(), d = chatLoveData(), pace = c.autoSlowBurnPace === 'very_slow' ? 'very_slow' : 'slow';
+  const c = cfg(), d = chatLoveData(), pace = ['very_slow','balanced'].includes(c.autoSlowBurnPace)?c.autoSlowBurnPace:'slow';
   document.querySelectorAll('#ls-pace-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === pace));
   const tagsMode = c.autoScoreMode !== 'review';
   document.querySelectorAll('#ls-score-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === (tagsMode ? 'tags' : 'review')));
@@ -164,15 +164,15 @@ function renderAutoCard() {
   if (sc) {
     const iv0 = reviewInterval(c.autoReviewInterval), mx = d.maxScore || 100;
     if (tagsMode) {
-      const capOf = p => tagCaps(p, mx).cap, top = capOf('slow'), big = tagCaps(pace, mx).big;
+      const capOf = p => tagCaps(p, mx).cap, top = capOf('balanced'), big = tagCaps(pace, mx).big;
       const row = (v, label) => `<div class="ls-pace-row${v === pace ? ' on' : ''}"><span>${label}</span><div class="ls-pace-track"><i style="width:${Math.round(capOf(v) / top * 100)}%"></i></div><b>до +${capOf(v)}</b></div>`;
-      sc.innerHTML = row('slow', 'Медленный') + row('very_slow', 'Очень медленный')
+      sc.innerHTML = row('very_slow', 'Очень медленный') + row('slow', 'Медленный') + row('balanced', 'Умеренный')
         + `<details class="ls-fold"><summary>Как начисляются очки</summary><div class="ls-hint">Модель ставит скрытый тег очков после каждого ответа по правилам из инжекта: за ответ до +${capOf(pace)}, чаще 0 или меньше. Редкий поворот — до +${big} не чаще раза в ${BIG_COOLDOWN} ответов, падение до −${big}. Больше расширение не засчитает. Пересмотр AI раз в ${iv0} ответов обновляет только память, границы и шкалы, очки не меняет.</div></details>`;
     } else {
-      const capOf = (p, b) => stepScoreCap(p, iv0, mx, b), top = capOf('slow', false);
+      const capOf = (p, b) => stepScoreCap(p, iv0, mx, b), top = capOf('balanced', false);
       const row = (v, label) => `<div class="ls-pace-row${v === pace ? ' on' : ''}"><span>${label}</span><div class="ls-pace-track"><i style="width:${Math.round(capOf(v, false) / top * 100)}%"></i></div><b>до +${capOf(v, false)}</b></div>`;
       const fast = Math.ceil(mx / capOf(pace, false)) * iv0;
-      sc.innerHTML = row('slow', 'Медленный') + row('very_slow', 'Очень медленный')
+      sc.innerHTML = row('very_slow', 'Очень медленный') + row('slow', 'Медленный') + row('balanced', 'Умеренный')
         + `<details class="ls-fold"><summary>Как начисляются очки</summary><div class="ls-hint">Очки двигаются вслед за шкалами чувств, доверия и готовности только при пересмотре: за пересмотр — до +${capOf(pace, false)}, часто меньше или 0. Прорыв — до +${capOf(pace, true)}. При самом быстром росте максимум (${mx}) достигается примерно за ${fast} ответов, обычно дольше.</div></details>`;
     }
   }
@@ -262,8 +262,16 @@ function renderOverview() {
     </details><textarea id="ls-start-note" class="text_pole" rows="2" maxlength="400" placeholder="Заметка об отношениях (необязательно)">${escHtml(d._autoStartNote || '')}</textarea></div></details>`;
 
   const retry=retryBlock(d);
+  const lastChange=d.scoreLog?.[0], latest=chatArr().findLast(characterReply),latestIndex=chatArr().lastIndexOf(latest);
+  const rec=latestIndex>=0?branchRecord(chatArr(),latestIndex):null;
+  const tagMode=autoScoreSource(rec,c.autoScoreMode!=='review')==='tags';
+  const trackedReply=latestIndex>=Math.max(d._autoFloor||0,d._autoLocalStart??0)&&latestIndex>=0;
+  const tag=trackedReply&&tagMode?parseScoreTag(latest.mes):null;
+  const scoreStatus=trackedReply&&tagMode?(tag?(tag.delta===0?'Без изменения':'Тег получен'):'Нет тега счёта'):'';
+  const latestScore=lastChange||scoreStatus?`<div class="ls-dossier-score">${lastChange?`<div class="ls-dossier-score-line"><span>Последнее изменение</span><strong class="${lastChange.delta>0?'up':lastChange.delta<0?'dn':''}">${escHtml((lastChange.delta>0?'+':'')+String(lastChange.delta))}</strong></div>${lastChange.reason?`<div class="ls-pre">${escHtml(lastChange.reason)}</div>`:''}`:''}${scoreStatus?`<div class="ls-score-tag-status${tag?'':' missing'}">${ico(tag?'fa-circle-check':'fa-circle-exclamation')} ${scoreStatus}</div>`:''}</div>`:'';
+
   const lastMessage=chatArr().at(-1),canRetry=autoModeActive()&&lastMessage&&!lastMessage.is_user&&!lastMessage.is_system;
-  host.innerHTML = relationshipOverviewHTML() + retry + relationshipSettingsHTML() + historyImportHTML() + setup
+  host.innerHTML = relationshipOverviewHTML() + latestScore + retry + relationshipSettingsHTML() + historyImportHTML() + setup
     + `<details class="ls-fold ls-tools" id="ls-overview-tools"><summary>${ico('fa-wand-magic-sparkles')} AI-инструменты</summary>
     <div class="ls-actions">${canRetry&&!retry?`<button type="button" class="menu_button" data-ls-act="retry"${_status.state==='work'?' disabled':''}>${ico('fa-rotate')} Переоценить (AI)</button>`:''}
     <button type="button" class="menu_button" data-ls-act="sandbox"${_busy.sandbox?' disabled':''}>${ico(_busy.sandbox?'fa-circle-notch fa-spin':'fa-flask')} Пробная оценка (AI)</button></div>
@@ -291,7 +299,7 @@ function renderAutoLog() {
     const swTag = sw > 0 ? `<span class="ls-badge">свайп ${sw + 1}</span>` : '';
     const idx = `<span class="ls-badge n">№${i + 1}</span>`;
     if (kind === 'ok') {
-      const dl = rec.delta, cls = rec.breakthrough ? 'big' : dl > 0 ? 'up' : dl < 0 ? 'dn' : 'z', sg = (dl > 0 ? '+' : '') + dl;
+      const dl = rec.delta, cls = rec.breakthrough ? 'big' : dl > 0 ? 'up' : dl < 0 ? 'dn' : 'z', sg = rec.scoreMode==='tags'||dl===0?'AI':(dl>0?'+':'')+dl;
       items.push(`<div class="ls-alog"><span class="ls-d ${cls}">${escHtml(sg)}</span><div><p>${escHtml(rec.reason || '—')}${rec.breakthrough ? '<span class="ls-badge b">ПРОРЫВ</span>' : ''}${swTag}${idx}</p>${rec.breakthrough && rec.evidence ? `<q>«${escHtml(rec.evidence)}»</q>` : ''}</div></div>`);
     } else if (kind === 'edit') {
       items.push(`<div class="ls-alog"><span class="ls-d z">${ico('fa-pen')}</span><div><p>Текст правили${swTag}${idx}</p><small>Оценка к старому тексту не учитывается</small></div></div>`);
@@ -300,8 +308,14 @@ function renderAutoLog() {
       items.push(`<div class="ls-alog"><span class="ls-d z">${ico('fa-triangle-exclamation', 'color:#e8923a')}</span><div><p>Оценка не получена${swTag}${idx}</p><small>Очки не начислены, текст остался как есть${why}</small></div></div>`);
     }
   }
-  host.innerHTML = `<div class="ls-section-title">История оценок</div>`
-    + (items.length ? items.join('') : '<div class="ls-hint" style="opacity:.5">Пока нет оценок</div>')
+  const changes=(chatLoveData().scoreLog||[]).slice(0,30).map(e=>{
+    const delta=Number(e.delta)||0,cls=delta>0?'up':delta<0?'dn':'z';
+    return `<div class="ls-alog"><span class="ls-d ${cls}">${escHtml((delta>0?'+':'')+String(delta))}</span><div><p>${escHtml(e.reason||'Изменение очков')}</p><small>${escHtml(e.date||'')}${e.manual?' · Вручную':''}</small></div></div>`;
+  });
+  host.innerHTML = `<div class="ls-section-title">История оценок</div><div class="ls-log-heading">Очки</div>`
+    + (changes.length?changes.join(''):'<div class="ls-hint">Пока нет изменений</div>')
+    + '<details class="ls-fold"><summary>Пересмотры AI</summary>'
+    + (items.length ? items.join('') : '<div class="ls-hint" style="opacity:.5">Пока нет оценок</div>')+'</details>'
     + `<details class="ls-fold"><summary>Как сохраняются оценки</summary><div class="ls-hint">При смене свайпа или удалении поста очки откатываются.</div></details>`;
 }
 
@@ -787,6 +801,15 @@ const AUTO_CSS = `
  .ls-panel-inner .ls-compact-history .menu_button{min-height:38px;padding:5px 9px!important;font-size:12px}
  .ls-panel-inner .ls-relationship-card:not(:has([data-ls-act="relation-save"])) .ls-actions>.menu_button{min-height:36px!important;flex:0 0 auto!important}
 }
+
+/* beta.15: small live scoring status; review history is separate. */
+.ls-dossier-score{margin:0 0 8px;padding:8px 11px;border:1px solid var(--ls-line);border-radius:11px;background:var(--ls-surface)}
+.ls-dossier-score-line{display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:8px}
+.ls-dossier-score-line strong{font-size:15px;font-variant-numeric:tabular-nums}
+.ls-dossier-score-line .up{color:var(--ls-sage)}.ls-dossier-score-line .dn{color:var(--ls-rose)}
+.ls-score-tag-status{font-size:11px;color:var(--ls-sage);margin-top:4px}.ls-score-tag-status.missing{color:var(--ls-sand)}
+.ls-log-heading{font-size:12px;font-weight:600;margin:7px 0}
+#ls-pace-seg button{min-width:0;white-space:normal;line-height:1.25}
 
 `;
 export function injectAutoStyles() {

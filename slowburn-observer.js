@@ -1,6 +1,6 @@
 import { cfg, chatLoveData, getNativeGroup, toast, getChatId } from './config.js';
 import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
-import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState } from './slowburn-core.js';
+import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource } from './slowburn-core.js';
 import { relationshipCue, relationshipGuidance } from './relationship-model.js';
 let epoch=0;
 const pending=new WeakSet();
@@ -148,16 +148,16 @@ export async function previewAutoReview(){
  if(!cfg().isEnabled||!autoModeActive())throw Error('Автоматический слоубёрн выключен');
  const chat=SillyTavern.getContext().chat||[],d=chatLoveData(),idx=chat.length-1,msg=chat[idx];
  if(!msg||msg.is_user)throw Error('Последний пост — твой. Нужен ответ персонажа');
- const rec=reviewedRecord(msg),base=Math.round((d.score-(rec?.delta||0))*10)/10;
+ const rec=branchRecord(chat,idx),mode=autoScoreSource(rec,autoTagScoring()),base=Math.round((d.score-(rec?.delta||0))*10)/10;
  const payload=buildPayload(chat,idx,d,base,msg.mes);
  const {raw,ms,entry}=await tracked(d,'previews',{system:REVIEW_SYSTEM,user:JSON.stringify(payload),prefill:'{"delta":',maxTokens:tokLimit('autoTokReview',2000),temperature:0.2,includePreset:false});
  const result=parsed(d,entry,()=>parseReview(raw,payload.pace,payload.history.map(m=>m.text).join('\n'),{maxScore:d.maxScore,interval:cfg().autoReviewInterval}));
- {const st=scoreStep({prev:payload.previous.meters,next:result.meters,modelDelta:result.delta,pace:payload.pace,interval:cfg().autoReviewInterval,maxScore:d.maxScore,breakthrough:result.breakthrough});result.delta=autoTagScoring()?0:st.delta;if(st.meters)result.meters=st.meters;}
+ {const st=scoreStep({prev:payload.previous.meters,next:result.meters,modelDelta:result.delta,pace:payload.pace,interval:cfg().autoReviewInterval,maxScore:d.maxScore,breakthrough:result.breakthrough});result.delta=mode==='tags'?0:st.delta;if(st.meters)result.meters=st.meters;}
  emit('idle');
  return {result,ms,base,applied:rec?rec.delta:null};
 }
 // Observe the reply without touching mes, swipes, or rendering. State lives in metadata only.
-export async function reviewAutoMessage(msg,baseScore,{force=false}={}){
+export async function reviewAutoMessage(msg,baseScore,{force=false,scoreMode,scorePace}={}){
  promptBefore=null;
  const ctx=SillyTavern.getContext(),chat=ctx.chat,d=chatLoveData(),idx=chat.indexOf(msg);
  const original=msg.mes,swipe=msg.swipe_id??0,ticket=epoch,profileId=cfg().genProfileId,relationKey=key(relationshipGuidance(d));
@@ -166,10 +166,12 @@ export async function reviewAutoMessage(msg,baseScore,{force=false}={}){
  const floor=ensureLocalStart(d,chat,idx);
  const existing=branchRecord(chat,idx);
  if(existing&&!force)return true;
+ const mode=scoreMode||autoScoreSource(existing,autoTagScoring()),pace=scorePace||existing?.scorePace||cfg().autoSlowBurnPace||'slow';
+ const activeMode=cfg().autoScoreMode,activePace=cfg().autoSlowBurnPace,activeMax=d.maxScore,activeInterval=cfg().autoReviewInterval;
  const schedule=reviewSchedule(chat,idx+1,floor,cfg().autoReviewInterval);
  if(!force&&!schedule.due){
   msg.extra||={};msg.extra.lsAutoReviews||={};
-  msg.extra.lsAutoReviews[swipe]={version:3,local:true,text:original,delta:0,contextKey:branchKey(chat,idx),reason:'Локальный ход — границы сохранены'};
+  msg.extra.lsAutoReviews[swipe]={version:3,local:true,text:original,delta:0,scoreMode:mode,scorePace:pace,contextKey:branchKey(chat,idx),reason:'Локальный ход — границы сохранены'};
   delete msg.extra.lsAutoUnverified;
   if(msg.swipe_info?.[swipe])msg.swipe_info[swipe].extra=structuredClone(msg.extra);
   try{await ctx.saveChat?.();}catch{toast('warning','Не удалось сохранить локальный ход');}
@@ -181,10 +183,11 @@ export async function reviewAutoMessage(msg,baseScore,{force=false}={}){
  // the paid request. The manual button can retry immediately.
  msg.extra.lsAutoAttempt={text:original,swipe,contextKey:branchKey(chat,idx)};
  const stamp=JSON.stringify(chat.slice(0,idx).map(m=>[m.mes,m.swipe_id]));
- const current=()=>ticket===epoch&&cfg().isEnabled&&autoModeActive()&&profileId===cfg().genProfileId&&chatLoveData()===d
+ const current=()=>ticket===epoch&&cfg().isEnabled&&autoModeActive()&&profileId===cfg().genProfileId&&chatLoveData()===d&&cfg().autoScoreMode===activeMode&&cfg().autoSlowBurnPace===activePace&&d.maxScore===activeMax&&cfg().autoReviewInterval===activeInterval
   &&SillyTavern.getContext().chat===chat&&chat.length===idx+1&&chat[idx]===msg&&msg.mes===original
   &&(msg.swipe_id??0)===swipe&&d.score===baseScore&&relationKey===key(relationshipGuidance(d))&&stamp===JSON.stringify(chat.slice(0,idx).map(m=>[m.mes,m.swipe_id]));
  const payload=buildPayload(chat,idx,d,baseScore,original);
+ payload.pace=pace;payload.maxMeterChange=meterStep(pace,activeInterval);
  try{
   const {raw,ms,entry}=await tracked(d,'reviews',{system:REVIEW_SYSTEM,user:JSON.stringify(payload),prefill:'{"delta":',maxTokens:tokLimit('autoTokReview',2000),temperature:0.2,includePreset:false});
   const result=parsed(d,entry,()=>parseReview(raw,payload.pace,payload.history.map(m=>m.text).join('\n'),{maxScore:d.maxScore,interval:cfg().autoReviewInterval}));
@@ -199,9 +202,9 @@ export async function reviewAutoMessage(msg,baseScore,{force=false}={}){
    result.meters.readiness=Math.min(result.meters.readiness??payload.previous.meters.readiness,payload.previous.meters.readiness);
   // Очки следуют за шкалами: сдвиг каждой шкалы ограничен темпом, дельта считается из сдвига.
   {const st=scoreStep({prev:payload.previous.meters,next:result.meters,modelDelta:result.delta,pace:payload.pace,interval:cfg().autoReviewInterval,maxScore:d.maxScore,breakthrough:result.breakthrough});
-   result.delta=autoTagScoring()?0:st.delta;if(st.meters)result.meters=st.meters;}
+   result.delta=mode==='tags'?0:st.delta;if(st.meters)result.meters=st.meters;}
   const score=Math.round(Math.max(-100,Math.min(d.maxScore,baseScore+result.delta))*10)/10;
-  msg.extra.lsAutoReviews||={};msg.extra.lsAutoReviews[swipe]={version:3,text:original,memory:result.memory,contextKey:branchKey(chat,idx),
+  msg.extra.lsAutoReviews||={};msg.extra.lsAutoReviews[swipe]={version:3,text:original,memory:result.memory,scoreMode:mode,scorePace:pace,contextKey:branchKey(chat,idx),
    delta:Math.round((score-baseScore)*10)/10,reason:result.reason,breakthrough:result.breakthrough,evidence:result.evidence,
    meters:result.meters,next:result.next,summary:result.summary,allowed:result.allowed,barrier:result.barrier,ms};
   delete msg.extra.lsAutoAttempt;

@@ -105,7 +105,7 @@ export const reviewInterval = value => Math.max(5, Math.min(100, Math.round(Numb
 // «время до максимума» не зависит от того, как часто идут пересмотры.
 export const METER_WEIGHTS = { feelings: 0.4, trust: 0.4, readiness: 0.2 };
 export const meterStep = (pace = 'slow', interval = 15) =>
-  Math.round(Math.min(2, Math.max(0.2, (pace === 'very_slow' ? 0.3 : 0.6) * reviewInterval(interval) / 15)) * 100) / 100;
+  Math.round(Math.min(2, Math.max(0.2, (pace === 'very_slow' ? 0.3 : pace === 'balanced' ? 1 : 0.6) * reviewInterval(interval) / 15)) * 100) / 100;
 export const stepScoreCap = (pace = 'slow', interval = 15, maxScore = 100, breakthrough = false) =>
   Math.round(meterStep(pace, interval) * (breakthrough ? 2 : 1) / 10 * Math.max(1, Number(maxScore) || 100) * 10) / 10;
 export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', interval = 15, maxScore = 100, breakthrough = false } = {}) {
@@ -138,20 +138,33 @@ export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', inte
 export const BIG_COOLDOWN = 15;
 export function tagCaps(pace = 'slow', maxScore = 100) {
   const max = Math.max(1, Number(maxScore) || 100), r = v => Math.round(v * 10) / 10;
-  const cap = Math.max(0.1, r(max * (pace === 'very_slow' ? 0.0025 : 0.005)));
+  const cap = Math.max(0.1, r(max * (pace === 'very_slow' ? 0.0025 : pace === 'balanced' ? 0.01 : 0.005)));
   return { cap, big: r(cap * 3) };
 }
 // Достаёт тег [LOVE_SCORE:X:причина] из текста ответа. Со знаком (+/-) — это изменение,
 // без знака — старый формат «новый итог»; «0» всегда означает «без изменения».
-export function parseScoreTag(text, score = 0) {
-  const m = String(text || '').match(/<!--\s*\[LOVE_SCORE:\s*([+-]?\d+(?:[.,]\d+)?)\s*(?::([^\]]*))?\]\s*-->/i);
-  if (!m) return null;
-  const raw = m[1].replace(',', '.'), n = parseFloat(raw);
-  if (!Number.isFinite(n)) return null;
-  const signed = raw[0] === '+' || raw[0] === '-';
-  const delta = n === 0 ? 0 : signed ? n : n - score;
-  return { delta, signed, reason: (m[2] || '').replace(/\s+/g, ' ').trim().slice(0, 60) };
+// Read only the completed narrative, never hidden reasoning or an earlier continuation tag.
+export function scoreTagText(text) {
+  const clean=String(text||'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
+  const matches=[...clean.matchAll(/<!--\s*\[LOVE_SCORE:\s*([+-]?\d+(?:[.,]\d+)?)\s*(?::([^\]]*))?\]\s*-->/gi)];
+  for(let i=matches.length-1;i>=0;i--)if(Number.isFinite(Number(matches[i][1].replace(',','.'))))return matches[i];
+  return null;
 }
+export function parseScoreTag(text, score = 0) {
+  const m=scoreTagText(text);
+  if(!m)return null;
+  const raw=m[1].replace(',','.'),n=Number(raw);
+  const signed=raw[0]==='+'||raw[0]==='-';
+  const delta=n===0?0:signed?n:n-score;
+  return {delta,signed,reason:(m[2]||'').replace(/\s+/g,' ').trim().slice(0,60)};
+}
+// A saved score-producing mode belongs to the selected reply, not the current UI setting.
+export function autoScoreSource(record, tagsPreferred=true) {
+  if(record?.scoreMode==='tags'||record?.scoreMode==='review')return record.scoreMode;
+  if(record&&!record.local&&record.delta!==0&&Number.isFinite(record.delta))return 'review';
+  return tagsPreferred?'tags':'review';
+}
+
 // Что реально записать за ответ: потолки, кулдаун крупного поворота. Чистая функция — пересчёт
 // чата после удаления сообщений даёт тот же счёт, что и живое накопление.
 export function tagStep({ text, score = 0, pace = 'slow', maxScore = 100, bigCD = 0 } = {}) {
@@ -165,12 +178,12 @@ export function tagStep({ text, score = 0, pace = 'slow', maxScore = 100, bigCD 
 export function tagRules(score, maxScore, pace = 'slow') {
   const { cap, big } = tagCaps(pace, maxScore), typ = Math.max(0.1, Math.round(cap * 0.3 * 10) / 10);
   return `[SCORING — hidden bookkeeping, not part of the story. Score now ${score} / ${maxScore}.
-After your reply append on the very last line exactly one tag: <!-- [LOVE_SCORE:+X:reason] -->
+After the finished in-character reply, outside any reasoning/thinking block, append exactly one tag on the last line: <!-- [LOVE_SCORE:+X:reason] -->
 X = signed CHANGE for THIS reply only (examples: +${typ}, -1, 0), never the new total. 0 is the normal answer; omit ":reason" when 0.
 reason = 2-6 words in the story language naming what the player did.
 Decide it logically from what happened in the story, not from message count or time:
-- Award only what the PLAYER earned this turn by a concrete action or choice that matters to THIS character (card, boundaries, history): fitting care, a kept promise, respecting a boundary, honest vulnerability, a real sacrifice. Typical +${typ}; a clearly meaningful moment up to +${cap}; one rare turning point up to +${big}, not more often than every ${BIG_COOLDOWN} replies.
-- 0 for small talk, routine scenes, an attempt the character did not return, anything the assistant invented, an event already rewarded, flattery, gifts, shock or repeated pressure.
+- Award only what the PLAYER earned this turn by a concrete action or choice that matters to THIS character (card, boundaries, history): fitting care, a kept promise, respecting a boundary, honest vulnerability, a real sacrifice. Typical +${typ}; a clearly meaningful moment up to +${cap}; a personally meaningful gift or mutual activity can count when it demonstrates understanding, effort or an earned connection; one rare turning point up to +${big}, not more often than every ${BIG_COOLDOWN} replies.
+- 0 for small talk, routine scenes, an attempt the character did not return, anything the assistant invented, an event already rewarded, generic flattery, gifts without personal meaning, shock or repeated pressure.
 - Negative (down to -${big}) for pressure, boundary violations, betrayal, cruelty or ignoring what the character said they need. After a conflict lower earned closeness, do not reset it.
 - Positive always means improved regard or less antagonism (for enemies: restraint, a truce), never deeper hatred or fixation. The number never unlocks touch, kisses or commitment: the character, the scene and the boundaries above decide that.
 - Be honest: if the player earned nothing, write 0. Do not inflate to please the player.]`;
@@ -280,7 +293,7 @@ export function autoPrompt(score,maxScore,memory,pace,profile='',state={},rules=
  // Prefer defenses over biography when condensing the cached guide. The full card
  // remains in the main prompt; the tracker need not resend it on every turn.
  const lines=String(profile).split(/\r?\n/), guide=['Boundaries','Obstacles','Initiatives'].map(k=>lines.find(l=>l.toLowerCase().startsWith(k.toLowerCase()+':'))||'').filter(Boolean).map(l=>short(l,110)).join(' ');
- return `[Silent relationship guidance; ${pace==='very_slow'?'very slow':'slow'}]
+ return `[Silent relationship guidance; ${pace==='very_slow'?'very slow':pace==='balanced'?'gradual, moderate':'slow'}]
 Card and lived history govern personality; preserve established bonds. Trust, feelings and physical readiness differ. Counters never unlock consent.
 ${state.relationshipCue||''}
 Score up always means improved regard, never deeper hate or fixation. A bond label never invents reciprocity.
