@@ -4,7 +4,7 @@ import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getChatId, getNativeGroup, toast, escHtml, RELATION_TYPES } from './config.js';
 import { getConnectionProfiles, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen, npcAvatarSource } from './ai.js';
 import { autoModeActive, forceAutoProfile, previewAutoReview, suggestMaxScore, getAutoReviewStatus, reviewGroupDiary, groupDiaryTargets, isGroupDiaryBusy, getGroupAutoStatus, configureGroupAuto } from './slowburn-observer.js';
-import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply, groupDiaryStates, GROUP_DIARY_LIMIT } from './slowburn-core.js';
+import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState, stepScoreCap, tagCaps, BIG_COOLDOWN, branchRecord, parseScoreTag, autoScoreSource, characterReply, groupDiaryStates, GROUP_DIARY_LIMIT, initiativeStatus, configureInitiative } from './slowburn-core.js';
 import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction, heartMemoryHTML } from './historyview.js';
 import { relationshipSettingsHTML, captureRelationshipInput, changeRelationshipSelection, handleRelationshipAction } from './relationshipview.js';
 import { autoStage, AUTO_STAGES, stagePoint } from './autostage.js';
@@ -65,7 +65,7 @@ export function storageDangerHTML() {
     <div class="ls-hint">«Сбросить этот чат»: очки, история, профиль и память этого чата начнутся с нуля. «Удалить всё»: то же для всех чатов. Настройки расширения и пресеты остаются. Оценки внутри старых сообщений таверна хранит сама, но расширение их больше не учитывает.</div></div>`;
 }
 // ─── Диагностика во вкладке «Отладка»: отчёт без ключей, адресов и текста истории ───
-const EXT_VERSION = '1.17.0-beta.24';
+const EXT_VERSION = '1.17.0-beta.25';
 export function diagHTML() {
   return `<div class="ls-diag"><div class="ls-section-title" style="margin-top:0">Диагностика</div>
     <div class="ls-hint">Отчёт собирает настройки, состояние чата и журнал запросов. В нём нет ключей, адресов, текста истории и карточки персонажа. Перед отправкой его можно прочитать ниже.</div>
@@ -420,6 +420,15 @@ function updateHeroSelection(){
   if(b){b.disabled=busy||!heroSelected.size;b.textContent=busy?'Анализ…':'Анализ (AI) · '+heroSelected.size+'/'+GROUP_DIARY_LIMIT;}
   host.querySelectorAll('[data-ls-act="heroes-select"],[data-ls-act="heroes-clear"]').forEach(b=>b.disabled=busy);
 }
+function renderInitiative(){
+ const host=$id('ls-initiative-panel');if(!host)return;
+ const d=chatLoveData(),s=initiativeStatus(chatArr(),d._initiative),id=String(getChatId());
+ const open=host.dataset.lsChat===id&&host.querySelector('details')?.open;host.dataset.lsChat=id;
+ const labels={rare:'Редкая',natural:'Естественная',active:'Активная'};
+ host.innerHTML='<section class="ls-initiative-box"><button type="button" class="ls-look-toggle" data-ls-act="initiative-toggle" role="switch" aria-checked="'+s.enabled+'">'+ico('fa-seedling')+'<span>Инициатива персонажей</span><span class="ls-look-track" aria-hidden="true"><i></i></span></button>'+
+ (s.enabled?'<div class="ls-initiative-caption">'+(cfg().isEnabled?labels[s.pace]+' · '+(s.due?'Возможность в следующем ответе':'До возможности: '+s.remaining+' ответов'):'Love Score выключен')+'</div><details class="ls-fold"'+(open?' open':'')+'><summary>Частота</summary><div class="ls-seg ls-initiative-seg">'+Object.entries(labels).map(([v,label])=>'<button type="button" data-ls-act="initiative-pace" data-v="'+v+'" aria-pressed="'+(s.pace===v)+'" class="'+(s.pace===v?'on':'')+'">'+label+'</button>').join('')+'</div><div class="ls-hint">Герой может проявить инициативу, если это уместно. Без дополнительных AI-запросов и наград за собственные действия.</div></details>':'')+'</section>';
+}
+
 function renderOverviewHeroes(){
   const host=$id('ls-overview-heroes');if(!host)return;
   const d=chatLoveData(),g=getNativeGroup(),id=getChatId();
@@ -469,7 +478,7 @@ export function autoviewSync() {
     const panel=$id('ls-panel-inner')||document.querySelector('.ls-panel-inner');
     const shell=panel?.closest('dialog')||panel?.closest('.popup')||panel?.closest('.ls-popup-wide');
     shell?.classList.add('ls-mobile-shell');
-    applyAppearance();renderDiag(); applyAutoClasses(); renderAutoCard(); renderWizard(); renderOverview(); renderOverviewHeroes(); renderAutoLog(); renderProfile(); autoviewDash();
+    applyAppearance();renderDiag(); applyAutoClasses(); renderAutoCard(); renderWizard(); renderOverview(); renderInitiative(); renderOverviewHeroes(); renderAutoLog(); renderProfile(); autoviewDash();
     const dst = $id('ls-dash-status'); if (dst) dst.innerHTML = statusHtml();
   } catch (e) { console.error('[LoveScore] autoview', e); }
 }
@@ -506,6 +515,9 @@ function onClick(e) {
   const c = cfg(), d = chatLoveData(), act = b.dataset.lsAct;
   if (act === 'inject-refresh') { updatePromptInjection(); autoviewSync(); return; }
   if (act === 'inject-copy') { const text=getCurrentInjection()?.text; if(text)copyText(text).then(ok=>toast(ok?'success':'warning',ok?'Инжект скопирован':'Не удалось скопировать')); return; }
+  if(act==='initiative-toggle'||act==='initiative-pace'){
+    configureInitiative(d,chatArr(),act==='initiative-toggle'?{enabled:d._initiative?.enabled!==true}:{pace:b.dataset.v});saveSettingsDebounced();updatePromptInjection();renderInitiative();return;
+  }
   if(act==='group-auto-toggle'){if(!isGroupDiaryBusy()){configureGroupAuto(d,chatArr(),{enabled:d._groupAuto?.enabled!==true});saveSettingsDebounced();renderOverviewHeroes();}return;}
   if(act==='group-auto-profile'){const tab=document.querySelector('.ls-nav-tab[data-tab="ai"]');tab?.click();return;}
   if(act==='heroes-select'||act==='heroes-clear'){if(!isGroupDiaryBusy()){heroSelected=selectDiaryHeroes(heroSelected,groupDiaryTargets().map(n=>n.id),act==='heroes-select'?'all':'clear');updateHeroSelection();}return;}
@@ -998,6 +1010,19 @@ const AUTO_CSS = `
 .ls-memory-source{font-size:11px;opacity:.8;margin-top:3px}
 .ls-memory-source>summary{cursor:pointer;min-height:26px;display:flex;align-items:center}
 .ls-memory-source q{display:block;padding:5px 0 5px 7px;border-left:1px solid var(--ls-line)}
+
+:root.ls-hide-chat-heart #ls-widget{display:none!important;visibility:hidden!important;pointer-events:none!important}
+:root.ls-hide-dashboard-heart .ls-dash-heart>svg{visibility:hidden}
+:root.ls-hide-dashboard-heart .ls-dash-heart{filter:none!important}
+:root.ls-hide-dashboard-heart .ls-dash-score .hh-num{color:var(--ls-ink);text-shadow:none}
+:root.ls-hide-dashboard-heart .ls-dash-score .hh-den{color:var(--ls-ink);opacity:.65}
+.ls-panel-inner .ls-heart-quick{flex:none;display:grid;place-items:center;min-width:36px;min-height:36px;border:1px solid var(--ls-line);border-radius:9px;background:var(--ls-surface);color:var(--ls-rose);cursor:pointer;touch-action:manipulation;box-shadow:none}
+.ls-panel-inner .ls-heart-quick[aria-pressed="false"]{color:var(--ls-muted,#a1a8b4)}
+.ls-panel-inner .ls-initiative-box{margin:6px 0 8px;padding:4px 10px;border:1px solid var(--ls-line);border-radius:11px;background:var(--ls-surface)}
+.ls-initiative-caption{font-size:11px;opacity:.8;padding:0 3px 6px}
+.ls-panel-inner .ls-initiative-seg button{min-width:0;white-space:normal;line-height:1.2;font-size:12px}
+.ls-panel-inner .ls-initiative-box .ls-fold{margin-bottom:5px}
+@media(max-width:560px){.ls-panel-inner .ls-dash{gap:7px}.ls-panel-inner .ls-heart-quick{min-width:32px;min-height:36px}}
 
 `;
 export function injectAutoStyles() {

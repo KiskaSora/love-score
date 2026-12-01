@@ -35,6 +35,16 @@ const CYR = /[А-Яа-яЁё]/;
 // ─── Словарь RU → EN ─────────────────────────────────────────────────────────
 // Ключ — точная русская строка (текст узла, значение атрибута или текст тоста).
 export const DICT = {
+  'Инициатива персонажей': 'Character initiative',
+  'Редкая': 'Rare',
+  'Естественная': 'Natural',
+  'Активная': 'Active',
+  'Частота': 'Frequency',
+  'Возможность в следующем ответе': 'Opportunity in the next reply',
+  'Герой может проявить инициативу, если это уместно. Без дополнительных AI-запросов и наград за собственные действия.': 'Characters may take initiative when appropriate. No extra AI requests or rewards for their own actions.',
+  'Сердце в обзоре': 'Dashboard heart',
+  'Скрыть сердечко': 'Hide heart',
+  'Показать сердечко': 'Show heart',
   'Память сердца': 'Heart memory',
   'Подарок': 'Gift',
   'Обещание': 'Promise',

@@ -539,6 +539,7 @@ export function settingsPanelHTML() {
   const overviewContent = `
     <div class="ls-row"><label class="checkbox_label" for="ls-enabled"><input type="checkbox" id="ls-enabled"><span>Включено</span></label></div>
     <div id="ls-auto-wizard"></div>
+    <div id="ls-initiative-panel"></div>
     <div id="ls-overview-heroes"></div>
     <div id="ls-auto-overview" class="ls-show-auto"></div>
     <details class="ls-fold"><summary><i class="fa-solid fa-sliders"></i> Изменить очки</summary><div class="ls-row">
@@ -599,6 +600,7 @@ export function settingsPanelHTML() {
     <div id="ls-look-preview" class="ls-look-preview" aria-label="Предпросмотр"></div>
     <div class="ls-look-toggles">
       ${lookSwitch('ls-widget-visible','widgetVisible','fa-heart','Сердечко в чате')}
+      ${lookSwitch('ls-dashboard-heart','dashboardHeart','fa-chart-simple','Сердце в обзоре')}
       ${lookSwitch('ls-widget-glow','widgetGlow','fa-sun','Свечение')}
     </div>
     <div class="ls-row">
@@ -840,6 +842,7 @@ export function settingsPanelHTML() {
           <span class="ls-dash-status" id="ls-dash-status"></span>
         </div>
         <div class="ls-dash-spark" id="ls-dash-spark"></div>
+        <button type="button" class="ls-heart-quick" data-ls-look="widgetVisible" aria-pressed="${c.widgetVisible!==false}" title="Сердечко в чате" aria-label="Сердечко в чате"><i class="fa-solid ${c.widgetVisible!==false?'fa-eye':'fa-eye-slash'}"></i></button>
       </div>
       <div class="ls-nav" aria-label="Love Score">
         <div class="ls-nav-tab active" data-tab="overview" role="button" tabindex="0"><i class="fa-solid fa-chart-simple"></i><span>Обзор</span></div>
@@ -1449,7 +1452,7 @@ export function syncUI() {
 // Appearance actions are local, immediate, and independent of Tavern checkbox CSS.
 // All settings are changed once through this allowlist; no scoring or AI is touched.
 export function applyLookAction(c,key,value){
-  if(['widgetVisible','widgetGlow','showTrend','showSparkline','openOnDblClick'].includes(key)){
+  if(['widgetVisible','dashboardHeart','widgetGlow','showTrend','showSparkline','openOnDblClick'].includes(key)){
     c[key]=c[key]===false;return true;
   }
   if(key==='appearancePalette'&&['pastel','dark','classic'].includes(value)){c[key]=value;return true;}
@@ -1462,7 +1465,7 @@ export function applyLookAction(c,key,value){
 }
 function syncLookControls(root=document.getElementById('ls-panel-inner')){
   const c=cfg();applyAppearance();if(!root)return;
-  root.querySelectorAll('[data-ls-look]').forEach(b=>b.setAttribute('aria-checked',String(c[b.dataset.lsLook]!==false)));
+  root.querySelectorAll('[data-ls-look]').forEach(b=>{const on=c[b.dataset.lsLook]!==false;if(b.classList.contains('ls-heart-quick')){b.setAttribute('aria-pressed',String(on));b.title=tr(on?'Скрыть сердечко':'Показать сердечко');b.setAttribute('aria-label',b.title);const i=b.querySelector('i');if(i)i.className='fa-solid '+(on?'fa-eye':'fa-eye-slash');}else b.setAttribute('aria-checked',String(on));});
   root.querySelectorAll('[data-ls-palette],[data-ls-heart-style]').forEach(b=>{
     const on=b.dataset.lsPalette?b.dataset.lsPalette===appearancePalette():b.dataset.lsHeartStyle===(c.heartStyle||'svg');
     b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));

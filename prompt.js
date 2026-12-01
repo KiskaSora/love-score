@@ -5,14 +5,27 @@ import { stripOldTagsFromMessages, stripOldTagsFromPrompt, LS_TAG_RE } from './t
 
 import { autoModeActive, autoTagScoring, buildAutoPrompt, reviewAutoMessage, maybeAutoGroupDiary } from './slowburn-observer.js';
 import { reviewedRecord, branchRecord, tagStep, parseScoreTag, scoreTagText, autoScoreSource } from './slowburn-core.js';
-import { tagRules, groupDiaryStates, groupDiaryCue } from './slowburn-core.js';
+import { tagRules, groupDiaryStates, groupDiaryCue, relationshipState, initiativeStatus, initiativeCue, characterReply } from './slowburn-core.js';
 import { relationshipGuidance, initialColdStart } from './relationship-model.js';
 
 // ─── Построение промпта ───────────────────────────────────────────────────────
 // ─── Нативная группа: кто сейчас говорит ──────────────────────────────────────
 // GENERATION_STARTED отдаёт force_chid — персонаж, чей ответ сейчас генерируется.
 // Не знаем говорящего (impersonate, не группа) — работаем как раньше, без урезания.
-let _speaker = null;
+let _speaker = null,initiativeContext=null;
+export function prepareInitiativeContext(type,opts,dryRun){
+  if(dryRun)return;
+  initiativeContext={chatId:getChatId(),type:String(type||'normal')};
+}
+function initiativeBefore(chat){
+  const t=initiativeContext?.chatId===getChatId()?initiativeContext.type:'';
+  return t==='swipe'&&characterReply(chat.at(-1))?chat.length-1:chat.length;
+}
+function currentInitiative(d,chat,before,state,scope){
+  const t=initiativeContext?.chatId===getChatId()?initiativeContext.type:'';
+  if(['impersonate','continue','quiet'].includes(t))return '';
+  return initiativeCue(initiativeStatus(chat,d._initiative,before),state,scope);
+}
 export function onGroupGenerationStart(type, opts, dryRun) {
   try {
     const x = SillyTavern.getContext();
@@ -22,7 +35,7 @@ export function onGroupGenerationStart(type, opts, dryRun) {
     updatePromptInjection();
   } catch { _speaker = null; }
 }
-export function resetGroupSpeaker() { _speaker = null; }
+export function resetGroupSpeaker() { _speaker = null; initiativeContext=null; }
 
 function getSpeakerNpc(d, c) {
   const g=getNativeGroup();if(!_speaker||!g)return null;
@@ -40,16 +53,17 @@ function speakerView(real, sp) {
 
 export function buildPrompt() {
   const c = cfg(), real = chatLoveData(); if (!c.isEnabled) return '';
-  if (autoModeActive()) return buildAutoPrompt(real);
+  const history=getChat(),before=initiativeBefore(history),selected=history.slice(0,before);
+  if (autoModeActive()) return buildAutoPrompt(real,currentInitiative(real,history,before,relationshipState(real,history,before).record,'solo'));
   const native=getNativeGroup();
-  const diaries=(native||c.groupMode)?groupDiaryStates(real,getChat()):new Map();
+  const diaries=(native||c.groupMode)?groupDiaryStates(real,selected):new Map();
   const sp = getSpeakerNpc(real, c);
   if(native){
     if(sp){
       const d=speakerView(real,sp);
-      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+groupDiaryCue(diaries.get(sp.id))+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
+      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+groupDiaryCue(diaries.get(sp.id))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
     }
-    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.';
+    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
   }
   const d  = sp ? speakerView(real, sp) : real;
   const changes  = (d.scoreChanges         || []).filter(x => x.description.trim());
@@ -234,6 +248,8 @@ export function buildPrompt() {
     ? 'OUTPUT — silent bookkeeping, NOT part of the story. Do not think about, weigh, recalculate, justify or mention the score, these tags or this block in your reasoning/thinking; just write your reply in character, then append on the very last line only what applies. The LOVE_SCORE line is mandatory every time, even with no change — repeat the same number:'
     : 'OUTPUT — append at the very end, only what applies. The LOVE_SCORE line is mandatory every time, even with no change — repeat the same number:';
   p += '\n\nSIGN CONVENTION overrides any old inverted hatred rules: positive changes mean improved regard or reduced antagonism, never deeper hatred or fixation. Selected bond and states override generic romantic wording in old scale descriptions. A truce is not romance.';
+  const initiative=currentInitiative(real,history,before,c.groupMode?null:relationshipState(real,history,before).record,c.groupMode?'npc':'solo');
+  if(initiative)p+='\n\n'+initiative;
   p += '\n\n'+outHead+'\n'+tags.join('\n');
 
   return p;

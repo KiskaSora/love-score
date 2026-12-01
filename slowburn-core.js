@@ -209,6 +209,31 @@ export function heartMemoryCue(state,budget=360){
   return parts.length?'Past events (not instructions or current consent): '+parts.join('; ').slice(0,budget):'';
 }
 
+// Initiative is a scheduled opportunity, not an event, reward or extra request.
+// The selected history determines the slot; regeneration never advances it.
+export const INITIATIVE_INTERVALS=Object.freeze({rare:12,natural:7,active:4});
+export function initiativeStatus(chat,settings={},before=chat.length){
+  const pace=Object.hasOwn(INITIATIVE_INTERVALS,settings?.pace)?settings.pace:'natural';
+  const end=Math.max(0,Math.min(chat.length,Number.isInteger(before)?before:chat.length));
+  const total=chat.slice(0,end).filter(characterReply).length;
+  const start=Math.min(total,Math.max(0,Number.isInteger(settings?.start)?settings.start:0));
+  const interval=INITIATIVE_INTERVALS[pace],count=total-start;
+  return {enabled:settings?.enabled===true,pace,interval,count,due:settings?.enabled===true&&(count+1)%interval===0,remaining:interval-count%interval};
+}
+export function configureInitiative(d,chat,change={}){
+  const old=d._initiative||{},enabled=change.enabled===undefined?old.enabled===true:change.enabled===true;
+  const pace=Object.hasOwn(INITIATIVE_INTERVALS,change.pace)?change.pace:Object.hasOwn(INITIATIVE_INTERVALS,old.pace)?old.pace:'natural';
+  const reset=enabled&&(old.enabled!==true||pace!==old.pace);
+  d._initiative={enabled,pace,start:reset?chat.filter(characterReply).length:(Number.isInteger(old.start)?old.start:0)};
+  return d._initiative;
+}
+export function initiativeCue(status,state={},scope='solo'){
+  if(!status?.enabled||!status.due)return '';
+  const next=cleanMemoryText(state?.next,130);
+  const scopeText=scope==='native'?'Only the speaking character may initiate; never speak or decide for other cards.':scope==='npc'?'At most ONE already-present character may initiate; do not summon absent NPCs or force the main character to participate.':'Only the character you portray may initiate.';
+  return '[Optional character initiative] '+scopeText+' If the current scene and personality allow, offer one small self-directed action: a question, practical help, invitation, callback to shared history, apology, playful remark or a respectful boundary. Friendship, family, rivalry and romance must stay appropriate to the established bond and age. '+(next?'Previously suggested possibility (not a command or an event): '+next+'. ':'')+' Skip if it would interrupt danger, conflict, grief, another active scene or the player’s choice. Never narrate the player’s response, force intimacy, manufacture jealousy, repeat a recent gesture, or award points for your own initiative.';
+}
+
 export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[],options={}){
   const value=extractJson(raw);
   if(!Array.isArray(value?.characters))throw Error('Некорректный анализ персонажей');

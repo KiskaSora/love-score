@@ -92,12 +92,12 @@ export function getAutoReviewStatus(){
  const d=chatLoveData(),chat=SillyTavern.getContext().chat||[];
  return reviewSchedule(chat,chat.length,Math.max(d._autoFloor||0,Math.min(chat.length,d._autoLocalStart??chat.length)),cfg().autoReviewInterval);
 }
-export function buildAutoPrompt(d){
+export function buildAutoPrompt(d,initiative=''){
  // Include the latest completed character reply for a normal turn/continuation.
  // A swipe must exclude the rejected alternative; the generation hook sets this flag.
  const chat=SillyTavern.getContext().chat||[],before=promptBefore??chat.length;
  const last=relationshipState(d,chat,before).record;
- return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...last,relationshipCue:relationshipCue(d)},autoTagScoring()?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
+ return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...last,relationshipCue:[relationshipCue(d),initiative].filter(Boolean).join('\n')},autoTagScoring()?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
 }
 let promptBefore=null;
 export function prepareAutoPromptContext(type,_opts,dryRun){

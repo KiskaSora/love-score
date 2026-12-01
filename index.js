@@ -3,7 +3,7 @@ import { extension_settings } from '../../../extensions.js';
 import { EXT_NAME, defaultSettings, cfg, pruneEmptyChatData } from './config.js';
 import { injectStyles, syncUI, bindMainEvents, renderDebug, openLoveScorePanel } from './ui.js';
 import { createWidget, refreshWidget } from './heart.js';
-import { updatePromptInjection, onMessageReceived, onMessageDeleted, onSwipeGenerationStart, onMessageSwiped, onChatCompletionPromptReady, onTextPromptReady, onGroupGenerationStart, resetGroupSpeaker, setRosterRenderHook, onStreamToken, resetStreamBuf } from './prompt.js';
+import { updatePromptInjection, onMessageReceived, onMessageDeleted, onSwipeGenerationStart, onMessageSwiped, onChatCompletionPromptReady, onTextPromptReady, onGroupGenerationStart, resetGroupSpeaker, setRosterRenderHook, onStreamToken, resetStreamBuf, prepareInitiativeContext } from './prompt.js';
 import { renderGroupNpcs, showAutoRegenStatus, autoRegenAll } from './ai.js';
 import { renderScoreLog, renderMilestones } from './ui.js';
 import { tr } from './i18n.js';
@@ -82,6 +82,7 @@ jQuery(() => {
       if (ev) eventSource.on(ev, invalidateAutoReview);
     }
     if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, async (type, opts, dryRun) => {
+      prepareInitiativeContext(type,opts,dryRun);
       prepareAutoPromptContext(type, opts, dryRun);
       await prepareAutoProfile(type, opts, dryRun);
       saveSettingsDebounced(); updatePromptInjection();

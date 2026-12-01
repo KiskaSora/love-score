@@ -17,6 +17,8 @@ export function applyAppearance(){
   const c=cfg(),root=document.documentElement,p=appearancePalette();
   root.dataset.lsPalette=p;
   root.classList.toggle('ls-no-glow',c.widgetGlow===false);
+  root.classList.toggle('ls-hide-chat-heart',c.widgetVisible===false||!c.isEnabled);
+  root.classList.toggle('ls-hide-dashboard-heart',c.dashboardHeart===false);
 }
 export function paletteHeartColor(score,max,rt='neutral',value=cfg().appearancePalette,automatic=autoStageOn(cfg())){
   const p=appearancePalette(value),colors=appearanceColors(p);
@@ -323,14 +325,14 @@ export function refreshWidget() {
 }
 
 export function pulseWidget() {
-  const w = document.getElementById('ls-widget'); if (!w) return;
+  const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-beat');
   w.addEventListener('animationend', () => w.classList.remove('ls-beat'), { once: true });
 }
 
 export function flipWidget() {
-  const w = document.getElementById('ls-widget'); if (!w) return;
+  const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-flip');
   w.addEventListener('animationend', () => { w.classList.remove('ls-flip'); refreshWidget(); }, { once: true });
