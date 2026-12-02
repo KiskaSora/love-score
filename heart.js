@@ -1,7 +1,8 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend, getNativeGroup, getChat, findNativeNpc } from './config.js';
+import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend, getNativeGroup, getChat, getChatId, findNativeNpc } from './config.js';
 import { tr as i18nTr } from './i18n.js';
 import { autoStage, autoStageOn } from './autostage.js';
+import { isBoutique, boutiqueSVG, playBoutique, BOUTIQUE_CSS } from './heart-fx.js';
 
 
 export const APPEARANCE_PALETTES = Object.freeze({
@@ -202,12 +203,31 @@ export function updateWidgetGlow(rt, isNeg, d=widgetRelationshipView().data) {
   document.documentElement.style.setProperty('--ls-hover-glow', `drop-shadow(0 6px 22px rgba(${r},${g},${b},.55))`);
 }
 
+const rendered=new WeakMap();
+const played=new WeakMap();
+export function renderBoutique(style,d,id='widget'){
+ return boutiqueSVG(style,d.score,d.maxScore,heartColor(d.score,d.maxScore,d.relationType),{id,display:fmtScore(d.score),water:cfg().heartFx!==false&&cfg().heartFxWater===true});
+}
+export function playWidgetFx(before,after,{special=false,npcId=null,msg=null}={}){
+ const c=cfg(),w=document.getElementById('ls-widget');
+ if(!isBoutique(c.heartStyle)||!c.isEnabled||c.widgetVisible===false||!w)return false;
+ const view=widgetRelationshipView();if(view.empty||(npcId!=null&&String(view.data.id)!==String(npcId))||(npcId==null&&getNativeGroup()))return false;
+ if(msg){const key=JSON.stringify([getChatId(),msg.swipe_id??0,msg.mes,npcId,special,before,after]);const seen=played.get(msg)||new Set();if(seen.has(key))return false;seen.add(key);played.set(msg,seen);}
+ return playBoutique(w.querySelector('.ls-bt'),{before,after,max:view.data.maxScore,special,settings:c,format:fmtScore});
+}
 export function _renderWidgetContent(w) {
   if (!w) return;
   const view=widgetRelationshipView(), d=view.data, c=cfg();
   applyAppearance();
   const style = c.heartStyle || 'svg';
-  if (style === 'blur') {
+  const signature=JSON.stringify([getChatId(),style,d.id,d.score,d.maxScore,d.relationType,view.label,view.empty,c.appearancePalette,c.heartFx,c.heartFxWater,c.showTrend,getTrend(d),c.widgetSize]);
+  if(isBoutique(style)&&rendered.get(w)===signature&&w.querySelector('.ls-bt')){updateWidgetGlow(d.relationType||'neutral',d.score<0,d);return;}
+  rendered.set(w,signature);
+  if(isBoutique(style)){
+    if(!document.getElementById('ls-boutique-css')){const css=document.createElement('style');css.id='ls-boutique-css';css.textContent=BOUTIQUE_CSS;document.head.appendChild(css);}
+    w.innerHTML=renderBoutique(style,d)+buildTipHTML(d.relationType||'neutral');
+    updateWidgetGlow(d.relationType||'neutral',d.score<0,d);
+  } else if (style === 'blur') {
     w.innerHTML = buildBlurHeart(d.score, d.maxScore, d.relationType || 'neutral');
     w.style.filter = '';
     updateWidgetGlow(d.relationType||'neutral',d.score<0,d);
@@ -346,6 +366,7 @@ export function refreshWidget() {
 }
 
 export function pulseWidget() {
+  if(isBoutique(cfg().heartStyle))return;
   const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-beat');
@@ -353,6 +374,7 @@ export function pulseWidget() {
 }
 
 export function flipWidget() {
+  if(isBoutique(cfg().heartStyle))return;
   const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-flip');
