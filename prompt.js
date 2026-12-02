@@ -178,7 +178,7 @@ function applyScoring(d,c,text,S,aiIndex,msg){
   d.score=roundScore(Math.max(MIN_SCORE,Math.min(d.maxScore,before+reviewed.delta)));
   if(d.score!==before){addToLog(d,roundScore(d.score-before),reviewed.reason);S.pulse();}
   S.refresh();S.syncUI();S.renderScoreLog();
-  if(d.score!==before)S.fx?.(before,d.score,{msg,special:reviewed.breakthrough===true&&!!reviewed.evidence});
+  if(d.score!==before)S.fx?.(before,d.score,{msg,special:S.freshReview===true&&reviewed.breakthrough===true&&!!reviewed.evidence});
 }
 
 // Заглушки сайд-эффектов — для «тихого» пересчёта (без тостов и перерисовки).
@@ -272,11 +272,12 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs,
     }
 
     // Применить теги поста к состоянию — с живыми сайд-эффектами (тосты, сердце, UI).
+    liveS.freshReview=autoModeActive()&&branchRecord(chat,idx)!==prior;
     if (!tagMode) applyScoring(d, c, text, liveS, getAiMsgCount(), msg);
     // A verified, newly completed checkpoint is the only source of rare stars.
     if(autoModeActive()){
       const fresh=branchRecord(chat,idx);
-      if(fresh!==prior&&fresh?.breakthrough===true&&fresh.evidence&&(tagMode||!fresh.delta)){
+      if(fresh!==prior&&prior?.breakthrough!==true&&fresh?.breakthrough===true&&fresh.evidence&&(tagMode||!fresh.delta)){
         refreshWidget();playWidgetFx(d.score,d.score,{msg,special:true});
       }
     }
