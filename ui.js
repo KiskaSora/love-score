@@ -1,6 +1,7 @@
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, escHtml, toast, addToLog, roundScore, fmtScore, getScoreHistory, reanchorSnapshots, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
-import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance, heartColor, heartStroke, HEART_P } from './heart.js';
+import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance, heartColor, heartStroke, HEART_P, renderBoutique, playWidgetFx } from './heart.js';
+import { BOUTIQUE_STYLES, isBoutique, BOUTIQUE_CSS, playBoutique } from './heart-fx.js';
 import { updatePromptInjection, getCurrentInjection }            from './prompt.js';
 import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, getConnectionProfiles, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
 import { observeTree, tr } from './i18n.js';
@@ -11,7 +12,7 @@ export function injectStyles() {
   if (document.getElementById('ls-styles')) return;
   const el = document.createElement('style');
   el.id = 'ls-styles';
-  el.textContent = `
+  el.textContent = BOUTIQUE_CSS + `
 /* ── Wand-menu popup ── */
 .ls-wand-item{display:flex;align-items:center;gap:10px;cursor:pointer;}
 .ls-wand-item .fa-heart{color:#ff4466;}
@@ -467,9 +468,20 @@ export function settingsPanelHTML() {
       <button type="button" id="ls-reset-pos" class="menu_button" title="Вернуть в угол">Позиция</button>
     </div>
     <div class="ls-look-style" role="group" aria-label="Стиль сердечка">
-      <button type="button" class="ls-palette-choice" data-ls-heart-style="svg" aria-pressed="${c.heartStyle!=='blur'}">Заливка</button>
-      <button type="button" class="ls-palette-choice" data-ls-heart-style="blur" aria-pressed="${c.heartStyle==='blur'}">Размытое</button>
+      ${Object.entries({svg:'Заливка',blur:'Размытое',...BOUTIQUE_STYLES}).map(([key,label])=>`<button type="button" class="ls-palette-choice" data-ls-heart-style="${key}" aria-pressed="${(c.heartStyle||'svg')===key}">${label}</button>`).join('')}
     </div>
+    <details class="ls-fold ls-fx-settings"><summary>Heartbeat FX</summary>
+      <div class="ls-look-toggles">
+        ${lookSwitch('ls-fx-enabled','heartFx','fa-heart-pulse','Эффекты')}
+        ${lookSwitch('ls-fx-echo','heartFxEcho','fa-heart','Эхо сердца')}
+        ${lookSwitch('ls-fx-cold','heartFxCold','fa-snowflake','Холодное сердце')}
+        ${lookSwitch('ls-fx-special','heartFxSpecial','fa-star','Особенный момент')}
+        ${lookSwitch('ls-fx-delta','heartFxDelta','fa-plus-minus','Всплывающие очки')}
+        ${lookSwitch('ls-fx-water','heartFxWater','fa-water','Живая вода')}
+      </div>
+      <div class="ls-hint">Для пяти новых дизайнов. Вода в покое расходует больше батареи; звёздочки только при подтверждённом прорыве.</div>
+      <div class="ls-actions ls-fx-demo"><button type="button" class="menu_button" data-ls-fx-preview="echo">Эхо</button><button type="button" class="menu_button" data-ls-fx-preview="cold">Холод</button><button type="button" class="menu_button" data-ls-fx-preview="special">Момент</button></div>
+    </details>
     <div class="ls-look-toggles">
       ${lookSwitch('ls-show-trend','showTrend','fa-arrow-trend-up','Стрелка тренда')}
       ${lookSwitch('ls-show-sparkline','showSparkline','fa-chart-line','График истории')}
@@ -879,11 +891,11 @@ export function syncUI() {
 // Appearance actions are local, immediate, and independent of Tavern checkbox CSS.
 // All settings are changed once through this allowlist; no scoring or AI is touched.
 export function applyLookAction(c,key,value){
-  if(['widgetVisible','dashboardHeart','widgetGlow','showTrend','showSparkline','openOnDblClick'].includes(key)){
-    c[key]=c[key]===false;return true;
+  if(['widgetVisible','dashboardHeart','widgetGlow','showTrend','showSparkline','openOnDblClick','heartFx','heartFxEcho','heartFxCold','heartFxSpecial','heartFxDelta','heartFxWater'].includes(key)){
+    c[key]=key==='heartFxWater'?c[key]!==true:c[key]===false;return true;
   }
   if(key==='appearancePalette'&&['pastel','dark','classic'].includes(value)){c[key]=value;return true;}
-  if(key==='heartStyle'&&['svg','blur'].includes(value)){c[key]=value;return true;}
+  if(key==='heartStyle'&&(['svg','blur'].includes(value)||isBoutique(value))){c[key]=value;return true;}
   if(key==='widgetSize'&&Number.isFinite(Number(value))&&String(value).trim()){
     c[key]=Math.max(36,Math.min(128,Math.round(Number(value)/4)*4));return true;
   }
@@ -892,7 +904,7 @@ export function applyLookAction(c,key,value){
 }
 function syncLookControls(root=document.getElementById('ls-panel-inner')){
   const c=cfg();applyAppearance();if(!root)return;
-  root.querySelectorAll('[data-ls-look]').forEach(b=>{const on=c[b.dataset.lsLook]!==false;if(b.classList.contains('ls-heart-quick')){b.setAttribute('aria-pressed',String(on));b.title=tr(on?'Скрыть сердечко':'Показать сердечко');b.setAttribute('aria-label',b.title);const i=b.querySelector('i');if(i)i.className='fa-solid '+(on?'fa-eye':'fa-eye-slash');}else b.setAttribute('aria-checked',String(on));});
+  root.querySelectorAll('[data-ls-look]').forEach(b=>{const on=b.dataset.lsLook==='heartFxWater'?c.heartFxWater===true:c[b.dataset.lsLook]!==false;if(b.classList.contains('ls-heart-quick')){b.setAttribute('aria-pressed',String(on));b.title=tr(on?'Скрыть сердечко':'Показать сердечко');b.setAttribute('aria-label',b.title);const i=b.querySelector('i');if(i)i.className='fa-solid '+(on?'fa-eye':'fa-eye-slash');}else b.setAttribute('aria-checked',String(on));});
   root.querySelectorAll('[data-ls-palette],[data-ls-heart-style]').forEach(b=>{
     const on=b.dataset.lsPalette?b.dataset.lsPalette===appearancePalette():b.dataset.lsHeartStyle===(c.heartStyle||'svg');
     b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));
@@ -903,7 +915,7 @@ function syncLookControls(root=document.getElementById('ls-panel-inner')){
   const d=loveData(),col=heartColor(d.score,d.maxScore,d.relationType),stroke=heartStroke(d.score,d.relationType),ratio=Math.max(0,Math.min(1,Math.abs(d.score)/(d.score<0?100:Math.max(1,d.maxScore))));
   const fillY=d.score<0?0:95*(1-ratio),flip=d.score<0?' transform="rotate(180 50 47.5)"':'';
   const shape='<path d="'+HEART_P+'"'+flip+' fill="'+col+'" opacity=".22" stroke="'+stroke+'" stroke-width="2.5"/>';
-  const svg='<svg viewBox="0 0 100 95" aria-hidden="true"><defs><clipPath id="ls-look-clip"><path d="'+HEART_P+'"'+flip+'/></clipPath></defs>'+shape+
+  const svg=isBoutique(c.heartStyle)?renderBoutique(c.heartStyle,d,'preview'):'<svg viewBox="0 0 100 95" aria-hidden="true"><defs><clipPath id="ls-look-clip"><path d="'+HEART_P+'"'+flip+'/></clipPath></defs>'+shape+
     '<rect x="0" y="'+fillY+'" width="100" height="'+95*ratio+'" fill="'+col+'" clip-path="url(#ls-look-clip)"/>'+
     '<text x="50" y="43" text-anchor="middle" fill="white" font-size="17" font-weight="700">'+escHtml(fmtScore(d.score))+'</text>'+
     '<text x="50" y="62" text-anchor="middle" fill="rgba(255,255,255,.7)" font-size="10">/'+escHtml(String(d.maxScore))+'</text></svg>';
@@ -933,6 +945,13 @@ function bindPanelControls(root){
     const b=e.target.closest?.('button');if(!b||!root.contains(b))return;
     // Buttons inside the Tavern popup form must never accidentally submit it.
     if(!b.hasAttribute('type'))b.type='button';
+    if(b.dataset.lsFxPreview){
+      e.preventDefault();e.stopImmediatePropagation();
+      const c=cfg(),p=root.querySelector('#ls-look-preview .ls-preview-heart');if(!p||!isBoutique(c.heartStyle))return;
+      const max=100,kind=b.dataset.lsFxPreview,before=kind==='cold'?.5:42,after=kind==='cold'?-.5:kind==='special'?43.8:42.3;
+      p.innerHTML=renderBoutique(c.heartStyle,{score:after,maxScore:max,relationType:'romance'},'preview');
+      playBoutique(p.querySelector('.ls-bt'),{before,after,max,special:kind==='special',settings:c,format:fmtScore});return;
+    }
     const key=b.dataset.lsLook||(b.dataset.lsPalette?'appearancePalette':b.dataset.lsHeartStyle?'heartStyle':b.id==='ls-reset-pos'?'widgetPos':'');
     if(!key)return;
     e.preventDefault();e.stopImmediatePropagation();
@@ -959,6 +978,7 @@ export function bindMainEvents() {
     const d=loveData(),prev=d.score; d.score=roundScore(Math.max(MIN_SCORE,Math.min(parseFloat(this.value)||0,d.maxScore)));
     const delta=roundScore(d.score-prev); if(delta!==0){addToLog(d,delta,'вручную',true);reanchorSnapshots(d,{score:delta});renderScoreLog();}
     saveSettingsDebounced(); updatePromptInjection(); refreshWidget(); autoviewSync();
+    if(delta!==0)playWidgetFx(prev,d.score);
   });
   $('#ls-max').off('change').on('change', function() {
     const d=loveData(),c=cfg(); d.maxScore=Math.max(1,parseInt(this.value)||100); c.maxScore=d.maxScore;
