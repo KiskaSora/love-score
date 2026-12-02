@@ -17,6 +17,7 @@ export const defaultSettings = {
   injectDepth:0,restoreStreamTag:true,injectRole:'system',
   widgetPos:null,widgetSize:64,heartStyle:'svg',appearancePalette:'pastel',
   widgetGlow:true,widgetVisible:true,dashboardHeart:true,
+  heartFx:true,heartFxEcho:true,heartFxCold:true,heartFxSpecial:true,heartFxDelta:true,heartFxWater:false,
   chatLoveData:{},genProfileId:'',stripOldTags:true,keepTagMsgs:3,
   groupMode:false,genLorebookEntryIds:[]
 };
