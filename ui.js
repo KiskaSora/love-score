@@ -401,7 +401,7 @@ export function settingsPanelHTML() {
   const c = cfg();
   const _profiles = getConnectionProfiles();
   const profOpts = '<option value="">-- выбери профиль --</option>' + _profiles.map(p => `<option value="${escHtml(p.id)}"${p.id===c.genProfileId?' selected':''}>${escHtml(p.name)}${p.model?' · '+escHtml(p.model):''}</option>`).join('');
-  const lookSwitch=(id,key,icon,label)=>`<button type="button" class="ls-look-toggle" id="${id}" data-ls-look="${key}" role="switch" aria-checked="${c[key]!==false}"><i class="fa-solid ${icon}"></i><span>${label}</span><span class="ls-look-track" aria-hidden="true"><i></i></span></button>`;
+  const lookSwitch=(id,key,icon,label)=>`<button type="button" class="ls-look-toggle" id="${id}" data-ls-look="${key}" role="switch" aria-checked="${key==='heartFxWater'?c[key]===true:c[key]!==false}"><i class="fa-solid ${icon}"></i><span>${label}</span><span class="ls-look-track" aria-hidden="true"><i></i></span></button>`;
 
   const groupContent = `
     <div id="ls-native-group-note" class="ls-pbox" style="display:none"><i class="fa-solid fa-users" style="color:var(--ls-blue,#91b2d0)"></i> Групповой чат · личные очки каждого героя</div>
@@ -990,6 +990,7 @@ export function bindMainEvents() {
     const d=loveData(), delta=roundScore(0-d.score); d.score=0;
     if(delta!==0){ addToLog(d,delta,'вручную',true); reanchorSnapshots(d,{score:delta}); }
     saveSettingsDebounced(); pulseWidget(); syncUI(); updatePromptInjection();
+    if(delta!==0)playWidgetFx(-delta,0);
   });
   $('#ls-strip-tags').off('change').on('change', function() { cfg().stripOldTags=this.checked; saveSettingsDebounced(); toast('info', this.checked?'Старые теги вырезаются из промпта':'Старые теги снова уходят модели'); });
   $(document).off('change','#ls-keep-tags').on('change','#ls-keep-tags', function(){cfg().keepTagMsgs=Math.max(0,parseInt(this.value)||0);saveSettingsDebounced();});
