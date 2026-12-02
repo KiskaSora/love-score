@@ -224,7 +224,7 @@ export function _renderWidgetContent(w) {
   if(isBoutique(style)&&rendered.get(w)===signature&&w.querySelector('.ls-bt')){updateWidgetGlow(d.relationType||'neutral',d.score<0,d);return;}
   rendered.set(w,signature);
   if(isBoutique(style)){
-    if(!document.getElementById('ls-boutique-css')){const css=document.createElement('style');css.id='ls-boutique-css';css.textContent=BOUTIQUE_CSS;document.head.appendChild(css);}
+    if(!document.getElementById('ls-boutique-css')&&!document.getElementById('ls-styles')){const css=document.createElement('style');css.id='ls-boutique-css';css.textContent=BOUTIQUE_CSS;document.head.appendChild(css);}
     w.innerHTML=renderBoutique(style,d)+buildTipHTML(d.relationType||'neutral');
     updateWidgetGlow(d.relationType||'neutral',d.score<0,d);
   } else if (style === 'blur') {
