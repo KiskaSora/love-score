@@ -1,6 +1,6 @@
 import { saveSettingsDebounced, setExtensionPrompt, extension_prompt_types } from '../../../../script.js';
 import { cfg, chatLoveData, loveData, RELATION_TYPES, MIN_SCORE, PROMPT_KEY, toast, addToLog, roundScore, takeMsgSnapshot, restoreMsgSnapshot, takeFullState, restoreFullState, msgFp, getChat, getChatId, getAiMsgCount, getNativeGroup, findNativeNpc, syncGroupRoster, SNAP_CAP } from './config.js';
-import { refreshWidget, pulseWidget, flipWidget } from './heart.js';
+import { refreshWidget, pulseWidget, flipWidget, playWidgetFx } from './heart.js';
 import { stripOldTagsFromMessages, stripOldTagsFromPrompt } from './tagstrip.js';
 
 import { autoModeActive, autoTagScoring, buildAutoPrompt, reviewAutoMessage, maybeAutoGroupDiary } from './slowburn-observer.js';
@@ -139,6 +139,7 @@ function applyTagScore(d, c, text, S, msg) {
     if (dl !== 0) {
       addToLog(d, dl, st.reason || 'Модель не указала причину');
       if ((ov >= 0 && d.score < 0) || (ov < 0 && d.score >= 0)) S.flip(); else S.pulse();
+      S.refresh(); S.fx?.(ov,d.score,{msg});
     }
   }
   S.refresh(); S.syncUI(); S.renderScoreLog();
@@ -153,6 +154,7 @@ function applyNativeGroupScore(d,c,text,S,msg,group){
   author.score=roundScore(Math.max(MIN_SCORE,Math.min(author.maxScore,before+st.delta)));
   if(author.score!==before){addToLog(d,roundScore(author.score-before),st.reason || 'Модель не указала причину',false,author);S.renderGroupNpcs();S.pulse();}
   S.refresh();S.syncUI();S.renderScoreLog();
+  if(author.score!==before)S.fx?.(before,author.score,{npcId:author.id,msg});
 }
 function applyScoring(d,c,text,S,aiIndex,msg){
   const native=getNativeGroup();
@@ -176,6 +178,7 @@ function applyScoring(d,c,text,S,aiIndex,msg){
   d.score=roundScore(Math.max(MIN_SCORE,Math.min(d.maxScore,before+reviewed.delta)));
   if(d.score!==before){addToLog(d,roundScore(d.score-before),reviewed.reason);S.pulse();}
   S.refresh();S.syncUI();S.renderScoreLog();
+  if(d.score!==before)S.fx?.(before,d.score,{msg,special:reviewed.breakthrough===true&&!!reviewed.evidence});
 }
 
 // Заглушки сайд-эффектов — для «тихого» пересчёта (без тостов и перерисовки).
@@ -254,7 +257,7 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs,
     }
 
     const liveS = {
-      toast, pulse: pulseWidget, flip: flipWidget, refresh: refreshWidget,
+      toast, pulse: pulseWidget, flip: flipWidget, refresh: refreshWidget, fx:playWidgetFx,
       syncUI, renderScoreLog, renderGroupNpcs,
     };
     // Режим тегов: сердечко двигается сразу, не дожидаясь пересмотра AI (он идёт после и очки не трогает).
@@ -270,6 +273,13 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs,
 
     // Применить теги поста к состоянию — с живыми сайд-эффектами (тосты, сердце, UI).
     if (!tagMode) applyScoring(d, c, text, liveS, getAiMsgCount(), msg);
+    // A verified, newly completed checkpoint is the only source of rare stars.
+    if(autoModeActive()){
+      const fresh=branchRecord(chat,idx);
+      if(fresh!==prior&&fresh?.breakthrough===true&&fresh.evidence&&(tagMode||!fresh.delta)){
+        refreshWidget();playWidgetFx(d.score,d.score,{msg,special:true});
+      }
+    }
 
     saveSettingsDebounced(); updatePromptInjection();
     if(type!=='ls-force-review'&&(native||c.groupMode)){
