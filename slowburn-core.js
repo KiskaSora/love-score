@@ -371,7 +371,7 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[
       tension:short(item.tension,180)??prev.tension,
       emotionTags:diary.emotionTags??prev.emotionTags,
       whatChanged:diary.whatChanged,secretThought:diary.secretThought,
-      attachmentProfile:attachmentProfile(item.attachmentProfile,prev.attachmentProfile),
+      attachmentProfile:attachmentProfile(item.attachmentProfile,prev.attachmentProfile),timeline:prev.timeline,
       heartMemories:mergeHeartMemories(prev,item.heartMemories,sources,options)};
     results.push({identity:groupDiaryIdentity(n),state});seen.add(id);
   }

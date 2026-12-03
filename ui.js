@@ -428,6 +428,7 @@ export function settingsPanelHTML() {
 
   const overviewContent = `
     <div class="ls-row"><label class="checkbox_label" for="ls-enabled"><input type="checkbox" id="ls-enabled"><span>Включено</span></label></div>
+    <div id="ls-story-core"></div>
     <div id="ls-auto-wizard"></div>
     <div id="ls-initiative-panel"></div>
     <div id="ls-overview-heroes"></div>
@@ -584,6 +585,7 @@ export function settingsPanelHTML() {
         <div class="ls-dash-spark" id="ls-dash-spark"></div>
         <button type="button" class="ls-heart-quick" data-ls-look="widgetVisible" aria-pressed="${c.widgetVisible!==false}" title="Сердечко в чате" aria-label="Сердечко в чате"><i class="fa-solid ${c.widgetVisible!==false?'fa-eye':'fa-eye-slash'}"></i></button>
       </div>
+      <button type="button" class="menu_button ls-story-quick" data-ls-act="story-core-open"><i class="fa-solid fa-wand-magic-sparkles"></i> <span>Быстрый AI-анализ</span></button>
       <div class="ls-nav" aria-label="Love Score">
         <div class="ls-nav-tab active" data-tab="overview" role="button" tabindex="0"><i class="fa-solid fa-chart-simple"></i><span>Обзор</span></div>
         <div class="ls-nav-tab" data-tab="modes" role="button" tabindex="0"><i class="fa-solid fa-sliders"></i><span>Развитие</span></div>
@@ -591,7 +593,7 @@ export function settingsPanelHTML() {
         <button type="button" class="ls-nav-more" aria-expanded="false" aria-controls="ls-nav-extra"><i class="fa-solid fa-ellipsis"></i><span>Ещё</span></button>
         <div class="ls-nav-extra" id="ls-nav-extra">
           <div class="ls-nav-tab ls-show-auto" data-tab="profile" role="button" tabindex="0"><i class="fa-solid fa-id-card"></i><span>Профиль</span></div>
-          <div class="ls-nav-tab" data-tab="ai" role="button" tabindex="0"><i class="fa-solid fa-wand-magic-sparkles"></i><span>AI</span></div>
+          <div class="ls-nav-tab" data-tab="ai" role="button" tabindex="0"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Подключение</span></div>
           <div class="ls-nav-tab" data-tab="debug" role="button" tabindex="0"><i class="fa-solid fa-bug"></i><span>Отладка</span></div>
           <div class="ls-nav-tab" data-tab="storage" role="button" tabindex="0"><i class="fa-solid fa-database"></i><span>Хранилище</span></div>
         </div>
