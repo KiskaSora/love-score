@@ -31,7 +31,7 @@ export function autoCardHTML(c, hintsHtml = '') {
       <div class="ls-seg" id="ls-score-seg"><button type="button" data-ls-act="scoremode" data-v="tags">Каждый ответ</button><button type="button" data-ls-act="scoremode" data-v="review">По пересмотру AI</button></div>
       <div class="ls-seg" id="ls-pace-seg"><button type="button" data-ls-act="pace" data-v="very_slow">Очень медленный</button><button type="button" data-ls-act="pace" data-v="slow">Медленный</button><button type="button" data-ls-act="pace" data-v="balanced">Умеренный</button><button type="button" data-ls-act="pace" data-v="fast">Быстрый</button><button type="button" data-ls-act="pace" data-v="free">Свободный</button></div>
       <div id="ls-pace-scale" class="ls-pace-scale"></div>
-      <div class="ls-setup-row"><label for="ls-auto-interval">Пересмотр AI</label><select id="ls-auto-interval" class="ls-num-input"><option value="10">Раз в 10 ответов</option><option value="15">Раз в 15 ответов</option><option value="20">Раз в 20 ответов</option><option value="30">Раз в 30 ответов</option><option value="50">Раз в 50 ответов</option></select></div>
+      <div class="ls-setup-row ls-solo-review-interval"><label for="ls-auto-interval">Пересмотр AI</label><select id="ls-auto-interval" class="ls-num-input"><option value="10">Раз в 10 ответов</option><option value="15">Раз в 15 ответов</option><option value="20">Раз в 20 ответов</option><option value="30">Раз в 30 ответов</option><option value="50">Раз в 50 ответов</option></select></div>
       <div class="ls-chips" id="ls-auto-chips"></div>
       <div class="ls-statusline" id="ls-auto-statusline"></div>
       <label class="checkbox_label" style="margin-top:8px"><input type="checkbox" id="ls-simple-view"><span>Простой вид: только главное</span></label>
@@ -141,6 +141,7 @@ export function applyAutoClasses() {
     r.classList.remove('ls-collapsed');   // кнопки сворачивания шапки больше нет
     r.classList.toggle('ls-simple', !!c.simpleView&&!getNativeGroup()&&!c.groupMode);
     r.classList.toggle('ls-native-group',!!getNativeGroup());
+    r.classList.toggle('ls-story-group',!!getNativeGroup()||c.groupMode);
 
     const act = r.querySelector('.ls-nav-tab.active');
     if (act && getComputedStyle(act).display === 'none') r.querySelector('.ls-nav-tab[data-tab="overview"]')?.click();
@@ -248,19 +249,17 @@ function syncOverviewContext(){
   return overviewEpoch;
 }
 function renderOverview() {
-  const host = $id('ls-auto-overview'); if (!host) return;
+  const host = $id('ls-story-manual-tools'), overview=$id('ls-auto-overview'); if (!host||!overview) return;
   const d = chatLoveData(), st = autoStage(d.score, d.maxScore), last = latestReview(chatArr(), d._autoFloor || 0);
   // Preserve text edits, but let a focused select reveal its dependent fields.
   const focused = document.activeElement;
   if (focused?.id === 'ls-start-note' || (focused?.matches?.('input,textarea') && (focused.id?.startsWith('ls-history-') || focused.id?.startsWith('ls-relation-')))) return;
-  const c = cfg(), profiles = getConnectionProfiles(), curIdx = AUTO_STAGES.indexOf(st);
-  const popts = '<option value="">— выбрать —</option>' + profiles.map(p => `<option value="${escHtml(p.id)}"${p.id === c.genProfileId ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
+  const c = cfg(), curIdx = AUTO_STAGES.indexOf(st);
   const id=getChatId(),same=host.dataset.lsChat===String(id);host.dataset.lsChat=String(id);syncOverviewContext();
   const openIds=new Set(same?[...host.querySelectorAll('details[id][open]')].map(e=>e.id):[]);
   const oldSetup=same?host.querySelector('#ls-overview-setup'):null;
-  const setupOpen=oldSetup?oldSetup.open:!profiles.some(p=>p.id===c.genProfileId);
+  const setupOpen=!!oldSetup?.open;
   const setup = `<details id="ls-overview-setup" class="ls-setup ls-overview-setup"${setupOpen?' open':''}><summary>${ico('fa-sliders')} Ручные параметры отношений</summary><div class="ls-overview-setup-body">
-    <div class="ls-setup-row"><label for="ls-ov-profile">${ico('fa-plug')} AI-профиль</label>${profiles.length ? `<select id="ls-ov-profile" class="ls-num-input">${popts}</select>` : '<small class="ls-warn">Профилей подключения нет</small>'}</div>
     <div class="ls-setup-t">${ico('fa-ruler-horizontal')} Порог (максимум очков): ${escHtml(String(d.maxScore))}</div>
     <div class="ls-actions" style="margin:6px 0"><button type="button" class="menu_button" data-ls-act="max-ai"${_busy.max ? ' disabled' : ''}>${ico(_busy.max ? 'fa-circle-notch fa-spin' : 'fa-wand-magic-sparkles')} Подобрать максимум (AI)</button></div>
     <div id="ls-max-result">${_maxHtml}</div>
@@ -279,14 +278,17 @@ function renderOverview() {
   const latestScore=lastChange||scoreStatus?`<div class="ls-dossier-score">${lastChange?`<div class="ls-dossier-score-line"><span>Последнее изменение</span><strong class="${lastChange.delta>0?'up':lastChange.delta<0?'dn':''}">${escHtml((lastChange.delta>0?'+':'')+String(lastChange.delta))}</strong></div>${lastChange.reason?`<div class="ls-pre">${escHtml(lastChange.reason)}</div>`:''}`:''}${scoreStatus?`<div class="ls-score-tag-status${tag?'':' missing'}">${ico(tag?'fa-circle-check':'fa-circle-exclamation')} ${scoreStatus}</div>`:''}</div>`:'';
 
   const lastMessage=chatArr().at(-1),canRetry=autoModeActive()&&lastMessage&&!lastMessage.is_user&&!lastMessage.is_system;
-  host.innerHTML = relationshipOverviewHTML() + latestScore + retry + relationshipSettingsHTML() + `<details class="ls-fold" id="ls-legacy-history"><summary>Ручной ввод и прежний анализ</summary>${historyImportHTML()}</details>` + setup
-    + `<details class="ls-fold ls-tools" id="ls-overview-tools"><summary>${ico('fa-wand-magic-sparkles')} AI-инструменты</summary>
+  const overviewOpen=new Set(same?[...overview.querySelectorAll('details[id][open]')].map(e=>e.id):[]);
+  overview.innerHTML=relationshipOverviewHTML()+latestScore;
+  for(const item of overview.querySelectorAll('details[id]'))if(overviewOpen.has(item.id))item.open=true;
+  host.innerHTML = `<details class="ls-fold" id="ls-story-manual"><summary>${ico('fa-pen')} Ручные настройки связи</summary>${relationshipSettingsHTML()}${historyImportHTML({manualOnly:true})}${setup}</details>`
+    + `<details class="ls-fold ls-tools" id="ls-overview-tools"><summary>${ico('fa-flask')} Проверка последнего ответа и расход токенов</summary>${retry}
     <div class="ls-actions">${canRetry&&!retry?`<button type="button" class="menu_button" data-ls-act="retry"${_status.state==='work'?' disabled':''}>${ico('fa-rotate')} Переоценить (AI)</button>`:''}
     <button type="button" class="menu_button" data-ls-act="sandbox"${_busy.sandbox?' disabled':''}>${ico(_busy.sandbox?'fa-circle-notch fa-spin':'fa-flask')} Пробная оценка (AI)</button></div>
     <div id="ls-sandbox-result">${_sandboxHtml}</div>
     <details class="ls-fold" id="ls-overview-usage"><summary>Расход токенов</summary><div class="ls-usage">${usageLine(d)}</div></details>${injectionPaneHTML()}</details>`;
   for(const item of host.querySelectorAll('details[id]'))if(openIds.has(item.id))item.open=true;
-  if(_busy.sandbox||_sandboxHtml)host.querySelector('#ls-overview-tools').open=true;
+  if(_busy.sandbox||_sandboxHtml||retry)host.querySelector('#ls-overview-tools').open=true;
   const sl = $id('ls-auto-statusline'); if (sl) sl.innerHTML = statusHtml();
 }
 function statusHtml() {
@@ -360,21 +362,8 @@ function sourceLen() {
 }
 function renderProfile() {
   const host = $id('ls-profile-pane'); if (!host || _editing) return;
-  const d = chatLoveData(), p = d._autoProfile, chat = chatArr(), rec = relationshipState(d,chat).record;
-  const meter = (k, icon, color, title) => {
-    const v = rec?.meters?.[k];
-    return `<div class="ls-meter"><div class="l"><span>${ico(icon, 'color:' + color)} ${title}</span><span>${v == null ? '—' : bandWord[k](v)}</span></div><div class="ls-bar"><span style="width:${v == null ? 0 : v * 10}%;background:${color}"></span></div></div>`;
-  };
-  let h = `<div class="ls-section-title" style="margin-top:0">Память сейчас</div>`;
-  if (rec) {
-    h += meter('feelings', 'fa-heart', '#ce91a4', 'Чувства') + meter('trust', 'fa-handshake', '#91b2d0', 'Доверие') + meter('readiness', 'fa-door-open', '#b5c8a9', 'Готовность к близости');
-    if (!rec.meters) h += '<div class="ls-hint">Шкалы появятся после следующей оценки: у этой записи их ещё нет.</div>';
-    if (rec.next) h += `<div class="ls-step"><small>Ближайший шаг</small>${escHtml(rec.next)}</div>`;
-    if (rec.allowed) h += `<div class="ls-pbox"><h4>${ico('fa-hand')} Допустимая близость сейчас</h4><div class="ls-hint">${escHtml(rec.allowed)}</div></div>`;
-    if (rec.barrier) h += `<div class="ls-pbox"><h4>${ico('fa-mountain')} Личный барьер</h4><div class="ls-hint">${escHtml(rec.barrier)}</div></div>`;
-    h += `<details class="ls-adv"><summary>Полная память (${(rec.memory||'').length} симв.)</summary><div class="ls-pre">${escHtml(rec.memory)}</div></details>`;
-  } else h += '<div class="ls-hint" style="opacity:.6">До первого редкого пересмотра действуют карточка и история. Можно нажать «Переоценить сейчас» на вкладке «Обзор».</div>';
-  h += `<div class="ls-section-title">Профиль характера</div>`;
+  const d=chatLoveData(),p=d._autoProfile;
+  let h='';
   if (p?.text) {
     const blocks=parseProfile(p.text), individual=blocks.filter(b=>['bond style','earns closeness','shows care','pulls away'].includes(b.k));
     h += '<div class="ls-pbox"><h4>'+ico('fa-fingerprint')+' Индивидуальный характер связи</h4><div class="ls-hint">'+(individual.length?'Эти особенности учитываются в поведении и оценке поступков, но не гарантируют романтику.':'Обнови профиль, чтобы добавить индивидуальные особенности. Старый профиль сохранён.')+'</div></div>';
@@ -461,18 +450,12 @@ function renderOverviewHeroes(){
   };
   const part=(title,v)=>v?`<div class="ls-diary-part"><small>${title}</small><div class="ls-pre">${escHtml(v)}</div></div>`:'';
   host.innerHTML=`<section class="ls-dossier ls-hero-list"><div class="ls-dossier-heading"><span class="ls-dossier-icon">${ico('fa-users')}</span><h3>Персонажи</h3><span class="ls-hero-count">${npcs.length}</span></div>
-    <div class="ls-group-auto-head"><button type="button" class="ls-look-toggle" data-ls-act="group-auto-toggle" role="switch" aria-checked="${gs.enabled}"${gs.busy?' disabled':''}>${ico('fa-wand-magic-sparkles')}<span>Автоанализ группы</span><span class="ls-look-track" aria-hidden="true"><i></i></span></button><div class="ls-group-auto-state">${escHtml(autoLabel)}${gs.enabled&&last?.status==='ok'?' · Обновлено: '+last.updated+'/'+last.total:gs.enabled&&['error','interrupted'].includes(last?.status)?' · Последний анализ не завершён':''}</div>
-    <details class="ls-fold ls-group-auto-options"${settingsOpen?' open':''}><summary>Интервал и AI</summary>
-      <label class="ls-group-interval">Раз в <select id="ls-group-auto-interval"${gs.busy?' disabled':''}>${[...new Set([5,10,15,20,30,50,100,gs.interval])].sort((a,b)=>a-b).map(n=>`<option value="${n}"${n===gs.interval?' selected':''}>${n}</option>`).join('')}</select> ответов</label>
-      <div class="ls-hint">Один пакет до 6 активных героев. Очки не меняются.</div>
-      ${!gs.hasProfile?`<button type="button" class="menu_button" data-ls-act="group-auto-profile">Выбрать AI-профиль</button>`:''}</details></div>
     ${npcs.length?npcs.map(n=>{
       const av=npcAvatarSource(n),score=Number(n.score)||0,max=Math.max(1,Number(n.maxScore)||100),pct=Math.min(100,Math.abs(score)/(score<0?100:max)*100),rt=RELATION_TYPES[n.relationType]||RELATION_TYPES.neutral,r=states.get(n.id);
       return `<details class="ls-hero-diary" data-nid="${escHtml(n.id)}"${opened.has(String(n.id))?' open':''}><summary class="ls-hero-row"><span class="ls-hero-avatar">${ico('fa-user')}${av?`<img src="${escHtml(av)}" alt="" onerror="this.style.display='none'">`:''}</span><span class="ls-hero-info"><b>${escHtml(n.name||'NPC')}</b><small>${escHtml(rt.label)}</small><span class="ls-hero-bar"><i style="width:${pct}%;background:var(--ls-${score<0?'blue':'rose'})"></i></span></span><strong style="color:var(--ls-${score<0?'blue':'rose'})">${escHtml(String(score))}<small>/${max}</small><button type="button" class="ls-story-hero-quick" data-ls-act="story-core-open" data-nid="${escHtml(n.id)}" aria-label="AI-анализ: ${escHtml(n.name)}" title="Быстрый AI-анализ">${ico('fa-wand-magic-sparkles')} AI</button></strong>${ico('fa-chevron-down')}</summary>
       <div class="ls-hero-diary-body">${r?`<div class="ls-dossier-meters">${meter(r,'liking','Симпатия','rose')}${meter(r,'trust','Доверие','blue')}${meter(r,'attraction','Притяжение','sand')}${meter(r,'attachment','Привязанность','sage')}</div>${part('Между вами сейчас',r.summary)}<details class="ls-fold" data-ls-fold="details"${innerOpened.has(n.id+':details')?' open':''}><summary>Подробнее об отношениях</summary>${part('Внутреннее противоречие',r.tension)}${part('Что изменилось',r.whatChanged)}${part('Память',r.memory)}${part('Личный барьер',r.barrier)}${part('Возможный следующий шаг',r.next)}${r.timeline?part('Хронология','Знакомы: '+(r.timeline.known||'не указано')+' · Вместе: '+(r.timeline.together||'не указано')):''}${r.attachmentProfile&&Object.values(r.attachmentProfile).some(Boolean)?`<details class="ls-fold" data-ls-fold="attachment"${innerOpened.has(n.id+':attachment')?' open':''}><summary>Индивидуальный характер связи</summary>${part('Как формируется привязанность',r.attachmentProfile.bondStyle)}${part('Что действительно сближает',r.attachmentProfile.earnsCloseness)}${part('Как проявляет заботу',r.attachmentProfile.showsCare)}${part('Что заставляет отдаляться',r.attachmentProfile.pullsAway)}</details>`:''}${r.emotionTags?.length?`<div class="ls-chips">${r.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div>`:''}${r.secretThought?`<details class="ls-fold" data-ls-fold="thought"${innerOpened.has(n.id+':thought')?' open':''}><summary>${ico('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(r.secretThought)}</div></details>`:''}</details>${heartMemoryHTML(r,{group:true,npc:n,open:innerOpened.has(n.id+':memory')})}`:'<div class="ls-hint">Эмоции пока не оценены.</div>'}
-      <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="hero-review-one" data-nid="${escHtml(n.id)}"${busy?' disabled':''}>${ico('fa-wand-magic-sparkles')} Анализ (AI)</button><button type="button" class="menu_button" data-ls-act="hero-open" data-nid="${escHtml(n.id)}">${ico('fa-sliders')} Параметры</button></div></div></details>`;
+      <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="hero-open" data-nid="${escHtml(n.id)}">${ico('fa-sliders')} Параметры</button></div></div></details>`;
     }).join(''):'<div class="ls-hint">Пока нет персонажей</div>'}
-    ${npcs.length?`<details class="ls-fold ls-hero-analysis"${analysisOpen?' open':''}><summary>${ico('fa-wand-magic-sparkles')} Анализ нескольких героев</summary><div class="ls-actions ls-hero-picks"><button type="button" class="menu_button" data-ls-act="heroes-select">Выбрать до 6</button><button type="button" class="menu_button" data-ls-act="heroes-clear">Снять выбор</button></div><div class="ls-hint">Очки не изменятся.</div><div class="ls-hero-selection">${npcs.map(n=>`<label class="checkbox_label"><input type="checkbox" class="ls-hero-select" value="${escHtml(n.id)}"${heroSelected.has(String(n.id))?' checked':''}${busy?' disabled':''}> <span>${escHtml(n.name)}</span></label>`).join('')}</div><button type="button" class="menu_button ls-hero-manage" data-ls-act="hero-review-batch"${busy||!heroSelected.size||heroSelected.size>GROUP_DIARY_LIMIT?' disabled':''}>${busy?'Анализ…':'Анализ (AI) · '+heroSelected.size+'/'+GROUP_DIARY_LIMIT}</button></details>`:''}
     <button class="menu_button ls-hero-manage" type="button" data-ls-act="heroes-manage">${ico('fa-user-gear')} Управление персонажами</button></section>`;
   updateHeroSelection();
 }
@@ -491,7 +474,7 @@ export function autoviewSync() {
     const panel=$id('ls-panel-inner')||document.querySelector('.ls-panel-inner');
     const shell=panel?.closest('dialog')||panel?.closest('.popup')||panel?.closest('.ls-popup-wide');
     shell?.classList.add('ls-mobile-shell');
-    for(const [name,fn] of [['appearance',applyAppearance],['classes',applyAutoClasses],['modes',renderAutoCard],['wizard',renderWizard],['overview',renderOverview],['story-core',renderStoryCore],['initiative',renderInitiative],['heroes',renderOverviewHeroes],['log',renderAutoLog],['profile',renderProfile],['dashboard',autoviewDash],['diagnostics',renderDiag]]){
+    for(const [name,fn] of [['appearance',applyAppearance],['classes',applyAutoClasses],['modes',renderAutoCard],['overview',renderOverview],['story-core',renderStoryCore],['initiative',renderInitiative],['heroes',renderOverviewHeroes],['log',renderAutoLog],['profile',renderProfile],['dashboard',autoviewDash],['diagnostics',renderDiag]]){
       try{fn();}catch(e){renderFaults.add(name);console.error('[LoveScore] '+name,e);}
     }
     const dst = $id('ls-dash-status'); if (dst) dst.innerHTML = statusHtml();
@@ -544,7 +527,7 @@ function onClick(e) {
     configureInitiative(d,chatArr(),act==='initiative-toggle'?{enabled:d._initiative?.enabled!==true}:{pace:b.dataset.v});saveSettingsDebounced();updatePromptInjection();renderInitiative();return;
   }
   if(act==='group-auto-toggle'){if(!isGroupDiaryBusy()){configureGroupAuto(d,chatArr(),{enabled:d._groupAuto?.enabled!==true});saveSettingsDebounced();renderOverviewHeroes();}return;}
-  if(act==='group-auto-profile'){const tab=document.querySelector('.ls-nav-tab[data-tab="ai"]');tab?.click();return;}
+  if(act==='group-auto-profile'){const detail=$id('ls-story-connection');if(detail){detail.open=true;detail.scrollIntoView({block:'nearest'});}return;}
   if(act==='heroes-select'||act==='heroes-clear'){if(!isGroupDiaryBusy()){heroSelected=selectDiaryHeroes(heroSelected,groupDiaryTargets().map(n=>n.id),act==='heroes-select'?'all':'clear');updateHeroSelection();}return;}
   if(act==='hero-review-one'||act==='hero-review-batch'){storyCoreClick(b,e,autoviewSync,act==='hero-review-one'?[b.dataset.nid]:[...heroSelected]);return;}
   if(act==='hero-open'||act==='heroes-manage'){

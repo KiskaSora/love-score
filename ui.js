@@ -426,20 +426,30 @@ export function settingsPanelHTML() {
       <div id="ls-group-list"></div>
     </div>`;
 
-  const overviewContent = `
-    <div class="ls-row"><label class="checkbox_label" for="ls-enabled"><input type="checkbox" id="ls-enabled"><span>Включено</span></label></div>
-    <div id="ls-story-core"></div>
-    <div id="ls-auto-wizard"></div>
-    <div id="ls-initiative-panel"></div>
-    <div id="ls-overview-heroes"></div>
-    <div id="ls-auto-overview" class="ls-show-auto"></div>
-    <details class="ls-fold"><summary><i class="fa-solid fa-sliders"></i> Изменить очки</summary><div class="ls-row">
+  const overviewContent = () => `
+    <section class="ls-story-shell" id="ls-story-shell">
+      <div id="ls-story-core"></div>
+      <div class="ls-story-settings">
+        <details class="ls-fold" id="ls-story-development"><summary><i class="fa-solid fa-clock"></i> Автоанализ и темп</summary>
+          ${autoCardHTML(c)}
+          <div id="ls-initiative-panel"></div>
+        </details>
+        <details class="ls-fold" id="ls-story-connection"><summary><i class="fa-solid fa-plug"></i> Подключение ИИ</summary>${aiContent}</details>
+        <details class="ls-fold ls-show-auto" id="ls-story-profile"><summary><i class="fa-solid fa-id-card"></i> Профиль характера</summary>${autoProfilePaneHTML()}</details>
+        <div id="ls-story-manual-tools" class="ls-show-auto"></div>
+        <details class="ls-fold ls-show-auto"><summary><i class="fa-solid fa-sliders"></i> Изменить очки вручную</summary><div class="ls-row">
       <span style="font-size:12px;opacity:.6;">Очки:</span>
       <input id="ls-val" type="number" step="any" class="ls-num-input" style="width:72px;">
       <span style="opacity:.3;">/</span>
       <input id="ls-max" type="number" min="1" class="ls-num-input" style="width:72px;">
       <button type="button" id="ls-reset-btn" class="menu_button">Сбросить</button>
     </div></details>
+        <details class="ls-fold" id="ls-story-technical"><summary><i class="fa-solid fa-code"></i> Инжект и технические параметры</summary>${injectContent}</details>
+        <label class="checkbox_label ls-story-enabled" for="ls-enabled"><input type="checkbox" id="ls-enabled"><span>Love Score включён</span></label>
+      </div>
+    </section>
+    <div id="ls-overview-heroes"></div>
+    <div id="ls-auto-overview" class="ls-show-auto"></div>
     <div id="ls-sparkline-section" style="display:none;">
       <div class="ls-sparkline-label">Динамика очков</div>
       <div id="ls-sparkline"></div>
@@ -451,7 +461,6 @@ export function settingsPanelHTML() {
 
   // Развитие отношений и внешний вид
   const modesContent = `
-    ${autoCardHTML(c, '<div class="ls-hint">Очки и эмоции отражают происходящее в истории. Для групп и NPC доступны индивидуальные очки и пакетный анализ в Обзоре.</div>')}
     <details class="ls-fold ls-appearance" id="ls-appearance-panel" open><summary><i class="fa-solid fa-palette"></i> Внешний вид</summary>
     <div class="ls-palette-grid" role="group" aria-label="Палитра">
       ${[['pastel','Нежная'],['dark','Тёмная'],['classic','Классическая']].map(([key,label])=>{const p=appearanceColors(key);return `<button type="button" class="ls-palette-choice${appearancePalette()===key?' on':''}" data-ls-palette="${key}" aria-pressed="${appearancePalette()===key}"><span class="ls-palette-dots">${[p.rose,p.blue,p.sage,p.sand].map(v=>`<i style="background:${v}"></i>`).join('')}</span><span>${label}</span></button>`;}).join('')}
@@ -488,8 +497,8 @@ export function settingsPanelHTML() {
       ${lookSwitch('ls-show-sparkline','showSparkline','fa-chart-line','График истории')}
       ${lookSwitch('ls-open-dblclick','openOnDblClick','fa-hand-pointer','Открывать двойным тапом')}
     </div>
-    </details>
-    <details class="ls-fold ls-inject-options"><summary><i class="fa-solid fa-code"></i> Инжект</summary>
+    </details>`;
+  const injectContent = `
     <div class="ls-row" style="gap:6px;align-items:center;">
       <span style="font-size:12px;opacity:.6;white-space:nowrap;">Глубина инжекта:</span>
       <input type="number" id="ls-inject-depth" class="ls-num-input" min="0" max="8" step="1" style="width:64px;">
@@ -507,10 +516,9 @@ export function settingsPanelHTML() {
       <span style="font-size:12px;opacity:.75;">оставлять в последних</span>
       <input type="number" id="ls-keep-tags" class="ls-num-input" min="0" max="20" step="1" value="${cfg().keepTagMsgs ?? 3}" title="Сколько последних постов оставить с тегами как образец для модели" style="width:56px;">
       <span style="font-size:12px;opacity:.75;">постах</span></div>
-    <div class="ls-row"><label class="checkbox_label" for="ls-restore-stream-tag"><input type="checkbox" id="ls-restore-stream-tag"><span><i class="fa-solid fa-rotate-left" style="margin-right:6px;opacity:.85;"></i>Вернуть потерянный тег из стрима</span></label></div></details>`;
+    <div class="ls-row"><label class="checkbox_label" for="ls-restore-stream-tag"><input type="checkbox" id="ls-restore-stream-tag"><span><i class="fa-solid fa-rotate-left" style="margin-right:6px;opacity:.85;"></i>Вернуть потерянный тег из стрима</span></label></div>`;
 
   const aiContent = `
-    <div class="ls-section-title">Подключение для анализа отношений</div>
     <label class="ls-api-label">Профиль подключения</label>
     <div class="ls-model-row">
       <select id="ls-gen-profile-select">${profOpts}</select>
@@ -588,20 +596,16 @@ export function settingsPanelHTML() {
       <button type="button" class="menu_button ls-story-quick" data-ls-act="story-core-open"><i class="fa-solid fa-wand-magic-sparkles"></i> <span>Быстрый AI-анализ</span></button>
       <div class="ls-nav" aria-label="Love Score">
         <div class="ls-nav-tab active" data-tab="overview" role="button" tabindex="0"><i class="fa-solid fa-chart-simple"></i><span>Обзор</span></div>
-        <div class="ls-nav-tab" data-tab="modes" role="button" tabindex="0"><i class="fa-solid fa-sliders"></i><span>Развитие</span></div>
+        <div class="ls-nav-tab" data-tab="modes" role="button" tabindex="0"><i class="fa-solid fa-palette"></i><span>Внешний вид</span></div>
         <div class="ls-nav-tab" data-tab="group" role="button" tabindex="0"><i class="fa-solid fa-users"></i><span>Герои</span></div>
         <button type="button" class="ls-nav-more" aria-expanded="false" aria-controls="ls-nav-extra"><i class="fa-solid fa-ellipsis"></i><span>Ещё</span></button>
         <div class="ls-nav-extra" id="ls-nav-extra">
-          <div class="ls-nav-tab ls-show-auto" data-tab="profile" role="button" tabindex="0"><i class="fa-solid fa-id-card"></i><span>Профиль</span></div>
-          <div class="ls-nav-tab" data-tab="ai" role="button" tabindex="0"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Подключение</span></div>
           <div class="ls-nav-tab" data-tab="debug" role="button" tabindex="0"><i class="fa-solid fa-bug"></i><span>Отладка</span></div>
           <div class="ls-nav-tab" data-tab="storage" role="button" tabindex="0"><i class="fa-solid fa-database"></i><span>Хранилище</span></div>
         </div>
       </div>
-      <div class="ls-tab-pane active" data-pane="overview">${overviewContent}</div>
+      <div class="ls-tab-pane active" data-pane="overview">${overviewContent()}</div>
       <div class="ls-tab-pane" data-pane="modes">${modesContent}</div>
-      <div class="ls-tab-pane" data-pane="profile">${autoProfilePaneHTML()}</div>
-      <div class="ls-tab-pane" data-pane="ai">${aiContent}</div>
       <div class="ls-tab-pane" data-pane="group">${groupContent}</div>
       <div class="ls-tab-pane" data-pane="debug">${debugContent}</div>
       <div class="ls-tab-pane" data-pane="storage">${storageContent}</div>
@@ -1011,6 +1015,7 @@ export function bindMainEvents() {
     const list=getConnectionProfiles(), cur=cfg().genProfileId;
     sel.innerHTML='<option value="">-- выбери профиль --</option>';
     list.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name+(p.model?' · '+p.model:'');if(p.id===cur)o.selected=true;sel.appendChild(o);});
+    autoviewSync();
     toast(list.length?'success':'warning', list.length?('Профилей: '+list.length):'Профили не найдены — создай их в Connection Manager');
   });
   $(document).off('click','#ls-src-lb-label').on('click','#ls-src-lb-label', function(ev){

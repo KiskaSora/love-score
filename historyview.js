@@ -12,14 +12,15 @@ const icon=n=>`<i class="fa-solid ${n}"></i>`;
 const rerender=()=>document.dispatchEvent(new CustomEvent('ls-history-view'));
 const field=(k,label,cap,rows=2)=>`<label for="ls-history-${k}">${label}</label><textarea id="ls-history-${k}" class="text_pole" rows="${rows}" maxlength="${cap}" data-ls-history-field="${k}" style="width:100%">${escHtml(current()?.state?.[k]||'')}</textarea>`;
 
-export function historyImportHTML(){
+export function historyImportHTML({manualOnly=false}={}){
  if(viewChat!==getChatId()){viewChat=getChatId();opened=false;draft=null;errorText='';actionEpoch++;}
  const d=chatLoveData(),state=relationshipState(d,chat()),v=current();
  if(!chat().some(characterReply))return '';
+ if(manualOnly&&!v)return '<div class="ls-actions"><button type="button" class="menu_button" data-ls-act="history-manual"'+(busy?' disabled':'')+'>'+icon('fa-pen')+' Редактировать состояние и память</button></div><div class="ls-hint">Ручной ввод без AI-запроса. Для анализа используй сердце выше.</div>';
  const completed=state.source!=='none';
  if(!opened&&!v&&completed&&!state.invalidBaseline)return `<div class="ls-compact-history"><span>${icon('fa-check')} История подхвачена</span><button type="button" class="menu_button" data-ls-act="history-open">Обновить</button></div>`;
  if(!opened&&!v&&d._historyDismissed&&!state.invalidBaseline)return `<button type="button" class="menu_button" data-ls-act="history-open">${icon('fa-book-open')} Подхватить текущую историю</button>`;
- let h=`<div class="ls-pbox"><h4>${icon('fa-book-open')} Подхватить текущую историю</h4><div class="ls-hint">${state.invalidBaseline?'История после подхвата изменена: прежнее исходное состояние не используется. ':''}Ответов персонажа: ${chat().filter(characterReply).length} · Очки сохранятся.</div>`;
+ let h=`<div class="ls-pbox"><h4>${icon('fa-book-open')} ${manualOnly?'Редактировать состояние и память':'Подхватить текущую историю'}</h4><div class="ls-hint">${state.invalidBaseline?'История после подхвата изменена: прежнее исходное состояние не используется. ':''}Ответов персонажа: ${chat().filter(characterReply).length} · Очки сохранятся.</div>`;
  if(!v){
   if(errorText)h+=`<div class="ls-retry" role="alert">${icon('fa-triangle-exclamation')} ${escHtml(errorText)}<div class="ls-hint">Можно повторить или заполнить вручную. Очки не изменены.</div></div>`;
   h+=`<div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-ai"${busy?' disabled':''}>${icon(busy?'fa-circle-notch fa-spin':'fa-wand-magic-sparkles')} ${busy?'Разбираю историю…':'Разобрать историю'}${busy?'':' <span class="ls-history-cost">· 1 AI-запрос</span>'}</button><button type="button" class="menu_button" data-ls-act="history-manual"${busy?' disabled':''}>${icon('fa-pen')} Вручную</button><button type="button" class="menu_button" data-ls-act="history-dismiss">Позже</button></div><details class="ls-fold"><summary>Как это работает</summary><div class="ls-hint">AI покажет черновик. Длинная история передаётся выборочно; результат можно исправить. Ручной ввод не вызывает AI.</div></details>`;
