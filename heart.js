@@ -34,6 +34,17 @@ export function paletteHeartColor(score,max,rt='neutral',value=cfg().appearanceP
 }
 
 // ─── Цветовые хелперы ────────────────────────────────────────────────────────
+// A relationship's hue is independent of its numerical progress.
+// Classic retains the original relation colors; other palettes stay muted.
+export function relationshipHeartColor(type='neutral',value=cfg().appearancePalette){
+ const p=appearancePalette(value),c=appearanceColors(p);
+ if(p==='classic')return (RELATION_TYPES[type]||RELATION_TYPES.neutral).color;
+ const map={neutral:c.muted,romance:c.rose,friendship:c.blue,family:c.sage,platonic:c.sage,rival:c.sand,obsession:p==='dark'?'#98516a':'#a75b73',hostile:p==='dark'?'#607786':'#718b98',alliance:p==='dark'?'#668c92':'#8cb9bf',mentorship:c.sand,business:c.blue,unrequited:p==='dark'?'#a16e86':'#c987a0',former:p==='dark'?'#8a7482':'#b09aa3',feud:p==='dark'?'#944d59':'#ae4659',custom:c.muted};
+ return Object.hasOwn(map,type)?map[type]:c.muted;
+}
+export function storyHeartColors(score,max,type,palette=cfg().appearancePalette){
+ return {outline:relationshipHeartColor(type,palette),fill:paletteHeartColor(score,max,type,palette,true)||appearanceColors(palette).muted};
+}
 export function _h2r(hex) {
   const h = hex.replace('#','');
   return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];

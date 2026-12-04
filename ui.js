@@ -2,6 +2,7 @@ import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, escHtml, toast, addToLog, roundScore, fmtScore, getScoreHistory, reanchorSnapshots, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance, heartColor, heartStroke, HEART_P, renderBoutique, playWidgetFx } from './heart.js';
 import { BOUTIQUE_STYLES, isBoutique, BOUTIQUE_CSS, playBoutique } from './heart-fx.js';
+import { renderStoryCore } from './storycore.js';
 import { updatePromptInjection, getCurrentInjection }            from './prompt.js';
 import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, getConnectionProfiles, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
 import { observeTree, tr } from './i18n.js';
@@ -943,7 +944,7 @@ function bindPanelControls(root){
         const w=document.getElementById('ls-widget');if(w){w.style.top='100px';w.style.left='18px';w.style.bottom='auto';w.style.right='auto';}
         toast('info',tr('Позиция сброшена'));
       }
-      refreshWidget();renderHeaderDash();renderSparkline();
+      refreshWidget();renderHeaderDash();renderSparkline();renderStoryCore();
       if(key==='appearancePalette'&&(cfg().groupMode||getNativeGroup()))renderGroupNpcs();
     }catch(e){console.error('[LoveScore] refresh appearance',e);toast('warning','Не удалось обновить виджет: '+String(e.message||e));}
   };
@@ -988,7 +989,7 @@ export function bindMainEvents() {
   });
   $('#ls-max').off('change').on('change', function() {
     const d=loveData(),c=cfg(); d.maxScore=Math.max(1,parseInt(this.value)||100); c.maxScore=d.maxScore;
-    if(d.score>d.maxScore) d.score=d.maxScore; saveSettingsDebounced(); updatePromptInjection(); refreshWidget();
+    if(d.score>d.maxScore) d.score=d.maxScore; saveSettingsDebounced(); updatePromptInjection(); refreshWidget(); renderHeaderDash();renderStoryCore();
   });
   $('#ls-reset-btn').off('click').on('click', () => {
     // Сброс — такая же ручная правка: пишем в историю и переносим в снимки,
