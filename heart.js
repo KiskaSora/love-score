@@ -253,7 +253,7 @@ export function _renderWidgetContent(w) {
   if(isPulse(d)){const num=w.querySelector('#ls-score-main,.ls-heart-num');if(num)num.textContent=pulseText(d);const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='пульс';}
   if(view.label){
     const label=document.createElement('span');label.className='ls-widget-character';label.textContent=view.label;w.appendChild(label);
-    w.setAttribute('aria-label',view.empty?'Группа: пока нет данных':view.label+' '+fmtScore(d.score)+' / '+d.maxScore);
+    w.setAttribute('aria-label',view.empty?'Группа: пока нет данных':view.label+' '+(isPulse(d)?'пульс '+pulseText(d):fmtScore(d.score)+' / '+d.maxScore));
   }else w.setAttribute('aria-label',isPulse(d)?'Пульс '+pulseText(d):'Love Score '+fmtScore(d.score)+' / '+d.maxScore);
   if(view.empty){const n=w.querySelector('#ls-score-main,.ls-heart-num');if(n)n.textContent='—';const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='';}
   // Стрелка направления (тренд последних изменений)

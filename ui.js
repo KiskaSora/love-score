@@ -736,12 +736,12 @@ export function renderScoreLog() { renderAutoLog(); }
 
 export function renderSparkline() {
   const sec = document.getElementById('ls-sparkline-section'), ct = document.getElementById('ls-sparkline');
-  const c = cfg(), d = loveData(), pts = getScoreHistory(d, 14);
+  const c = cfg(), d = loveData(), pts = isPulse(d)?pulseData(d).history.slice(-14).map(e=>e.value):getScoreHistory(d, 14);
   const show = (c.showSparkline !== false) && pts.length >= 2;
   if (sec) sec.style.display = show ? '' : 'none';
   if (!ct || !show) return;
   const W = 240, H = 46, pad = 5;
-  let lo = Math.min(...pts), hi = Math.max(...pts);
+  let lo = isPulse(d)?-50:Math.min(...pts), hi = isPulse(d)?50:Math.max(...pts);
   if (lo === hi) { lo -= 1; hi += 1; }
   const rng = hi - lo;
   const X = i => (pad + i*(W-2*pad)/(pts.length-1)).toFixed(1);
@@ -776,7 +776,7 @@ export function renderHeaderDash() {
   if (heart) heart.style.setProperty('--ls-dash-col',isPulse(d)?appearanceColors()[pulseData(d).color]:paletteHeartColor(d.score,d.maxScore,d.relationType)|| (d.score<0?'#4ec900':rt.color));
   const chip = document.getElementById('ls-dash-chip');
   if (chip) { chip.innerHTML = '<i class="fa-solid '+(rt.icon||'fa-heart')+'"></i> '+escHtml(rt.label); chip.style.color = paletteHeartColor(d.score,d.maxScore,d.relationType)||rt.color; }
-  const pts = getScoreHistory(d, 14);
+  const pts = isPulse(d)?pulseData(d).history.slice(-14).map(e=>e.value):getScoreHistory(d, 14);
   const tr = document.getElementById('ls-dash-trend');
   if (tr) {
     const diff = c.showTrend!==false&&pts.length>=2 ? pts[pts.length-1]-pts[pts.length-2] : 0;
@@ -788,7 +788,7 @@ export function renderHeaderDash() {
   if (spark) {
     if (c.showSparkline !== false && pts.length >= 2) {
       const W = 116, H = 38, pad = 4;
-      let lo = Math.min(...pts), hi = Math.max(...pts); if (lo === hi) { lo -= 1; hi += 1; }
+      let lo = isPulse(d)?-50:Math.min(...pts), hi = isPulse(d)?50:Math.max(...pts); if (lo === hi) { lo -= 1; hi += 1; }
       const rng = hi - lo;
       const X = i => (pad + i*(W-2*pad)/(pts.length-1)).toFixed(1);
       const Y = v => (H-pad - ((v-lo)/rng)*(H-2*pad)).toFixed(1);

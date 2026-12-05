@@ -1,5 +1,5 @@
 import { effectiveRelationship, relationshipLabel } from './relationship-model.js';
-import { isPulse, pulseText, weather, setLivingMode, signalView, effectiveAgreement } from './living-bonds.js';
+import { isPulse, pulseText, weather, setLivingMode, signalView, effectiveAgreement, pulseData } from './living-bonds.js';
 import { livingModeHTML, LIVING_CSS } from './living-ui.js';
 // Интерфейс автоматического слоубёрна: карточка режима, быстрый старт, «Профиль и память»,
 // лента оценок, песочница, статус на сердечке, простой вид. Данные берёт из метаданных чата и настроек.
@@ -11,7 +11,7 @@ import { latestReview, reviewedRecord, redact, reviewInterval, relationshipState
 import { historyImportHTML, relationshipOverviewHTML, captureHistoryInput, handleHistoryAction, heartMemoryHTML } from './historyview.js';
 import { relationshipSettingsHTML, captureRelationshipInput, changeRelationshipSelection, handleRelationshipAction } from './relationshipview.js';
 import { autoStage, AUTO_STAGES, stagePoint } from './autostage.js';
-import { refreshWidget, paletteHeartColor, applyAppearance } from './heart.js';
+import { refreshWidget, paletteHeartColor, applyAppearance, appearanceColors } from './heart.js';
 import { updatePromptInjection, getCurrentInjection } from './prompt.js';
 import { renderStoryCore, storyCoreClick, storyCoreChange, STORY_CORE_CSS } from './storycore.js';
 
@@ -415,8 +415,8 @@ function renderEditor() {
 export function autoviewDash() {
   if (!autoModeActive()) return;
   const d = chatLoveData(), st = autoStage(d.score, d.maxScore);
-  const chip = $id('ls-dash-chip'); if (chip) { chip.textContent = isPulse(d)?'Пульс: '+pulseText(d)+' · '+weather(d):`Прогресс: ${d.score} / ${d.maxScore}`; chip.title = relationshipState(d,chatArr()).record?.summary || 'Очки не определяют близость'; chip.style.color = paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color; }
-  const heart = $id('ls-dash-heart'); if (heart) heart.style.setProperty('--ls-dash-col',paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color);
+  const chip = $id('ls-dash-chip'); if (chip) { chip.textContent = isPulse(d)?'Пульс: '+pulseText(d)+' · '+weather(d):`Прогресс: ${d.score} / ${d.maxScore}`; chip.title = relationshipState(d,chatArr()).record?.summary || 'Очки не определяют близость'; chip.style.color = isPulse(d)?appearanceColors()[pulseData(d).color]:paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color; }
+  const heart = $id('ls-dash-heart'); if (heart) heart.style.setProperty('--ls-dash-col',isPulse(d)?appearanceColors()[pulseData(d).color]:paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color);
 }
 
 
