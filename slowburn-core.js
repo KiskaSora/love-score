@@ -1,5 +1,5 @@
 import { inferRelationship } from './relationship-model.js';
-import { npcTagMatches } from './living-bonds.js';
+import { npcTagMatches, inferAgreement } from './living-bonds.js';
 // Pure policy and validation, shared by the runtime and offline tests.
 export const AUTO_POLICY = `You observe relationship development in fictional roleplay and guide future behavior.
 Infer the character's motives, defenses and relationship from their card and established history.
@@ -375,6 +375,7 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[
       whatChanged:diary.whatChanged,secretThought:diary.secretThought,
       attachmentProfile:attachmentProfile(item.attachmentProfile,prev.attachmentProfile),timeline:prev.timeline,
       inferredRelationship:inferRelationship(item.relationship,sources.map(x=>x.text))||prev.inferredRelationship,
+      inferredAgreement:{...prev.inferredAgreement,...inferAgreement(item.agreement,sources.map(x=>x.text))},
       heartMemories:mergeHeartMemories(prev,item.heartMemories,sources,options)};
     results.push({identity:groupDiaryIdentity(n),state});seen.add(id);
   }
@@ -509,9 +510,9 @@ export function tagStep({ text, score = 0, pace = 'slow', maxScore = 100, bigCD 
   const delta = r(Math.max(-big, Math.min(up, tag.delta)));
   return { delta, reason: tag.reason, hasTag: true, bigCD: delta > cap ? BIG_COOLDOWN : nextCD, cap, big, clamped: delta !== r(tag.delta) };
 }
-export function tagRules(score, maxScore, pace = 'slow') {
+export function tagRules(score, maxScore, pace = 'slow', pulse=false) {
   const { cap, big } = tagCaps(pace, maxScore), typ = Math.max(0.1, Math.round(cap * (['fast','free'].includes(pace)?0.5:0.3) * 10) / 10);
-  return `[SCORING — hidden bookkeeping, not part of the story. Score now ${score} / ${maxScore}.
+  return `[SCORING — hidden bookkeeping, not part of the story. ${pulse?'Pulse mode: signed changes measure actual current relationship dynamics, not winning affection. Zero for routine; no rewards for your invented actions alone.':'Score now '+score+' / '+maxScore+'.'}
 After the finished in-character reply, outside any reasoning/thinking block, append one score tag: <!-- [LS:+X:reason] -->
 X = signed CHANGE for THIS reply only (examples: +${typ}, -1, 0), never the new total. Use 0 for genuinely unchanged moments; omit ":reason" when 0. Place the hidden comment after any required infoblock or story metadata, not inside it.
 For EVERY non-zero change, reason is REQUIRED: one short concrete sentence (aim for 6–12 words, at most 100 characters; no lists or recap) in the story language naming the player's action and why it mattered to this character. Never omit it or use a generic phrase like 'relationship improved'.

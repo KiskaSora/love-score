@@ -22,10 +22,11 @@ function initiativeBefore(chat){
   const t=initiativeContext?.chatId===getChatId()?initiativeContext.type:'';
   return t==='swipe'&&characterReply(chat.at(-1))?chat.length-1:chat.length;
 }
-function currentInitiative(d,chat,before,state,scope){
+function currentInitiative(d,chat,before,state,scope,subject=d){
   const t=initiativeContext?.chatId===getChatId()?initiativeContext.type:'';
   if(['impersonate','continue','quiet'].includes(t))return '';
-  return initiativeCue(initiativeStatus(chat,d._initiative,before),state,scope);
+  const mature=cfg().heartDesires!==false&&isPulse(subject),settings=mature?{...d._initiative,enabled:true,pace:cfg().heartDesirePace||d._initiative?.pace||'natural'}:d._initiative;
+  return initiativeCue(initiativeStatus(chat,settings,before),state,scope);
 }
 export function onGroupGenerationStart(type, opts, dryRun) {
   try {
@@ -55,18 +56,18 @@ export function buildPrompt() {
   if(native){
     if(sp){
       const d=speakerView(real,sp);
-      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d,diaries.get(sp.id))+'\n'+livingCue(sp,diaries.get(sp.id),{group:c.heartStrings!==false,desires:c.heartDesires!==false})+'\n'+(c.heartSignals!==false?signalCue(sp,diaries.get(sp.id))+'\n'+SIGNAL_RULE:'')+'\n'+groupDiaryCue(managedHeartState(real,selected,c.heartSignals!==false?signalView(sp,diaries.get(sp.id)):diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
+      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d,diaries.get(sp.id))+'\n'+livingCue(sp,diaries.get(sp.id),{group:c.heartStrings!==false,desires:c.heartDesires!==false})+'\n'+(c.heartSignals!==false?signalCue(sp,diaries.get(sp.id))+'\n'+SIGNAL_RULE:'')+'\n'+groupDiaryCue(managedHeartState(real,selected,c.heartSignals!==false?signalView(sp,diaries.get(sp.id)):diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native',sp)+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace,isPulse(sp));
     }
-    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LS:+0.1:short reason] --> or <!-- [LS:0] -->. A non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+(c.heartSignals!==false?SIGNAL_RULE:'')+'\n'+currentInitiative(real,history,before,null,'native');
+    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LS:+0.1:short reason] --> or <!-- [LS:0] -->. A non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+(c.heartSignals!==false?SIGNAL_RULE:'')+'\n'+(real.groupNpcs||[]).filter(n=>native.members.some(m=>m.avatar===n.avatar)).slice(0,6).map(n=>n.name+': '+relationshipGuidance(n,diaries.get(n.id))+' '+livingCue(n,diaries.get(n.id),{group:c.heartStrings!==false,desires:c.heartDesires!==false})).join('\n').slice(0,5000)+'\n'+currentInitiative(real,history,before,null,'native');
   }
   // Solo with NPCs: use the same relationship engine, not Classic.
   // The main card has its own score; NPC changes use explicit stable IDs.
-  const initiative=currentInitiative(real,history,before,null,'npc');
+  const matureNpc=(real.groupNpcs||[]).find(isPulse);const initiative=currentInitiative(real,history,before,isPulse(real)?relationshipState(real,history,before).record:diaries.get(matureNpc?.id),'npc',isPulse(real)?real:matureNpc||real);
   let prompt=buildAutoPrompt(real,initiative,{forceTags:true});
   const npcs=(real.groupNpcs||[]).filter(n=>n?.name?.trim()&&n.id!=null&&/^[^:\]\r\n<>]+$/.test(String(n.id)));
   if(npcs.length){
     const rows=npcs.map(n=>{
-      const state=managedHeartState(real,selected,diaries.get(n.id),heartMemoryScope(n),{forPrompt:true});
+      const state=managedHeartState(real,selected,c.heartSignals!==false?signalView(n,diaries.get(n.id)):diaries.get(n.id),heartMemoryScope(n),{forPrompt:true});
       const desc=n.skipDescInject?'':String(n.description||'').trim().slice(0,200);
       return 'ID '+shortId(n)+' | '+String(n.name).slice(0,100)+' | '+n.score+'/'+n.maxScore+' | '+(RELATION_TYPES[n.relationType]?.label||'neutral')+(desc?' | '+desc:'')+(state?' | '+groupDiaryCue(state):'')+' | '+relationshipGuidance(n,diaries.get(n.id))+' | '+livingCue(n,diaries.get(n.id),{group:c.heartStrings!==false,desires:c.heartDesires!==false})+(c.heartSignals!==false?' | '+signalCue(n,diaries.get(n.id),shortId(n)):'');
     });

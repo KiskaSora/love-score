@@ -49,10 +49,10 @@ export function stripOldTagsFromPrompt(prompt, keepN, protect) {
   const all = [];
   for (const m of prompt.matchAll(LS_TAG_RE)) {
     if (m.index >= ps && m.index < pe) continue;
-    all.push({ start: m.index, end: m.index + m[0].length, score: /^<!--\s*\[(?:LOVE_SCORE|LS|B):/i.test(m[0]) });
+    all.push({ start: m.index, end: m.index + m[0].length, score: /^<!--\s*\[(?:LOVE_SCORE|LS):/i.test(m[0]),bond: /^<!--\s*\[(?:B|NB|NS|NPC_SCORE):/i.test(m[0]) });
   }
-  const scoreIdx = all.filter(t => t.score).map(t => t.start);
-  if (scoreIdx.length <= keep) return prompt;
+  const main=all.filter(t=>t.score);const scoreIdx=(main.length?main:all.filter(t=>t.bond)).map(t=>t.start);
+  if (keep>0&&scoreIdx.length <= keep) return prompt;
   const threshold = keep === 0 ? Infinity : scoreIdx[scoreIdx.length - keep];
   let out = '', pos = 0;
   for (const t of all) {

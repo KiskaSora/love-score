@@ -1,4 +1,4 @@
-import { livingCue, signalCue, SIGNAL_RULE, isPulse, signalView, scoreAxis, reconcileSignals } from './living-bonds.js';
+import { livingCue, signalCue, SIGNAL_RULE, isPulse, signalView, scoreAxis, reconcileSignals, AGREEMENT_GUIDE } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster, roundScore, addToLog, reanchorSnapshots } from './config.js';
 import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
@@ -97,7 +97,7 @@ export function buildAutoPrompt(d,initiative='',{forceTags=false}={}){
  // A swipe must exclude the rejected alternative; the generation hook sets this flag.
  const chat=SillyTavern.getContext().chat||[],before=promptBefore??chat.length;
  const last=relationshipState(d,chat,before).record;
- return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),cfg().heartSignals!==false?signalView(d,last):last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d,last),livingCue(d,last,{desires:cfg().heartDesires!==false,group:cfg().groupMode&&cfg().heartStrings!==false}),cfg().heartSignals!==false?signalCue(d,last)+'\n'+SIGNAL_RULE:'',initiative].filter(Boolean).join('\n')},(forceTags||autoTagScoring())?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
+ return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),cfg().heartSignals!==false?signalView(d,last):last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d,last),livingCue(d,last,{desires:cfg().heartDesires!==false,group:cfg().groupMode&&cfg().heartStrings!==false}),cfg().heartSignals!==false?signalCue(d,last)+'\n'+SIGNAL_RULE:'',initiative].filter(Boolean).join('\n')},(forceTags||autoTagScoring())?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace,isPulse(d)):'');
 }
 let promptBefore=null;
 export function prepareAutoPromptContext(type,_opts,dryRun){
@@ -359,7 +359,7 @@ export async function reviewGroupDiary(ids,{automatic=false,after=0,settings=nul
   }),messages:sample.messages.map(m=>({...m,index:m.index+offset,speaker:chat[m.index+offset-1]?.name||'',avatar:chat[m.index+offset-1]?.original_avatar||null})),coverage:sample.coverage,newEvidenceAfter:automatic?after:null,heartMemoryEnabled:heartMemoryEnabled(d)};
   groupDiaryPending.add(d);
   try{
-    const {raw,entry}=await tracked(d,preview?'previews':'reviews',{system:GROUP_DIARY_SYSTEM+' For each character separately: '+RELATION_INFERENCE_GUIDE+memoryGuide(payload.heartMemoryEnabled)+(storyFields?storyCoreGuide(storyFields)+' For timeline put the object inside each matching character entry.':'')+(automatic?'\nAUTOMATIC incremental review: only update characters with concrete new interactions in messages with index > newEvidenceAfter. Earlier messages are context, not a fresh reason to raise or lower meters. Mere mentions, hidden score tags, or another character speaking about them are not sufficient. If uncertain, observed=false.':'') ,user:JSON.stringify(payload),label:automatic?'group-diary-auto':'group-diary',noRetry:automatic,prefill:'{"characters":',maxTokens:tokLimit('autoTokReview',Math.min(6500,1100*targets.length+500)),temperature:.2,includePreset:false});
+    const {raw,entry}=await tracked(d,preview?'previews':'reviews',{system:GROUP_DIARY_SYSTEM+' For each character separately: '+RELATION_INFERENCE_GUIDE+(c.heartStrings!==false?' '+AGREEMENT_GUIDE:'')+memoryGuide(payload.heartMemoryEnabled)+(storyFields?storyCoreGuide(storyFields)+' For timeline put the object inside each matching character entry.':'')+(automatic?'\nAUTOMATIC incremental review: only update characters with concrete new interactions in messages with index > newEvidenceAfter. Earlier messages are context, not a fresh reason to raise or lower meters. Mere mentions, hidden score tags, or another character speaking about them are not sufficient. If uncertain, observed=false.':'') ,user:JSON.stringify(payload),label:automatic?'group-diary-auto':'group-diary',noRetry:automatic,prefill:'{"characters":',maxTokens:tokLimit('autoTokReview',Math.min(6500,1100*targets.length+500)),temperature:.2,includePreset:false});
     const states=parsed(d,entry,()=>parseGroupDiary(raw,targets,previous,step,payload.messages,{after:automatic?after:0,enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d),allowNoObservation:automatic}));
     if(storyFields?.includes('timeline')){
       const entries=extractJson(raw).characters;
