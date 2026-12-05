@@ -136,7 +136,7 @@ function applyTagScore(d, c, text, S, msg) {
   const st = tagStep({ text, score: d.score, pace: rec?.scorePace||c.autoSlowBurnPace, maxScore: d.maxScore, bigCD: d._autoBigCD });
   d._autoBigCD = st.bigCD;
   if (st.delta !== 0) {
-    const ov = d.score; applyProgress(d,st.delta);
+    const ov = d.score; applyProgress(d,st.delta,st.reason);
     const dl = roundScore(d.score - ov);
     if (dl !== 0) {
       addToLog(d, dl, st.reason || 'Модель не указала причину');
@@ -153,7 +153,7 @@ function applyNativeGroupScore(d,c,text,S,msg,group){
   const st=tagStep({text,score:author.score,pace:c.autoSlowBurnPace,maxScore:author.maxScore,bigCD:author._autoBigCD});
   author._autoBigCD=st.bigCD;
   const before=author.score;
-  applyProgress(author,st.delta);
+  applyProgress(author,st.delta,st.reason);
   if(author.score!==before){addToLog(d,roundScore(author.score-before),st.reason || 'Модель не указала причину',false,author);S.renderGroupNpcs();S.pulse();}
   S.refresh();S.syncUI();S.renderScoreLog();
   if(author.score!==before)S.fx?.(before,author.score,{npcId:author.id,msg});
@@ -175,7 +175,7 @@ function applyScoring(d,c,text,S,aiIndex,msg){
     for(const result of updates){
       const npc=d.groupNpcs.find(n=>n.id===result.id);
       if(!npc)continue;
-      const before=npc.score; applyProgress(npc,result.delta);npc._autoBigCD=result.bigCD;
+      const before=npc.score; applyProgress(npc,result.delta,result.reason);npc._autoBigCD=result.bigCD;
       if(npc.score!==before)addToLog(d,roundScore(npc.score-before),result.reason || 'Модель не указала причину',false,npc);
     }
     if(updates.length){S.renderGroupNpcs();S.renderScoreLog();S.syncUI();}
@@ -185,7 +185,7 @@ function applyScoring(d,c,text,S,aiIndex,msg){
   if(autoScoreSource(reviewed,autoTagScoring())==='tags'){applyTagScore(d,c,text,S,msg);return;}
   if(msg?.extra?.lsAutoUnverified===msg?.mes||!reviewed)return;
   const before=d.score;
-  applyProgress(d,reviewed.delta);
+  applyProgress(d,reviewed.delta,reviewed.reason);
   if(d.score!==before){addToLog(d,roundScore(d.score-before),reviewed.reason);S.pulse();}
   S.refresh();S.syncUI();S.renderScoreLog();
   if(d.score!==before)S.fx?.(before,d.score,{msg,special:S.freshReview===true&&reviewed.breakthrough===true&&!!reviewed.evidence});

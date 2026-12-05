@@ -1,9 +1,9 @@
-import { isPulse, pulseText } from './living-bonds.js';
+import { isPulse, pulseText, pulseData } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend, getNativeGroup, getChat, getChatId, findNativeNpc } from './config.js';
 import { tr as i18nTr } from './i18n.js';
 import { autoStage, autoStageOn } from './autostage.js';
-import { isBoutique, boutiqueSVG, playBoutique, BOUTIQUE_CSS } from './heart-fx.js';
+import { isBoutique, boutiqueSVG, playBoutique, BOUTIQUE_CSS, pulseHeartSVG } from './heart-fx.js';
 
 
 export const APPEARANCE_PALETTES = Object.freeze({
@@ -218,6 +218,7 @@ export function updateWidgetGlow(rt, isNeg, d=widgetRelationshipView().data) {
 const rendered=new WeakMap();
 const played=new WeakMap();
 export function renderBoutique(style,d,id='widget'){
+ if(isPulse(d)){const p=pulseData(d);return pulseHeartSVG(style,p,appearanceColors()[p.color],relationshipHeartColor(d.relationType),id);}
  return boutiqueSVG(style,d.score,d.maxScore,heartColor(d.score,d.maxScore,d.relationType),{id,display:fmtScore(d.score),water:cfg().heartFx!==false&&cfg().heartFxWater===true});
 }
 export function playWidgetFx(before,after,{special=false,npcId=null,msg=null}={}){
@@ -239,6 +240,8 @@ export function _renderWidgetContent(w) {
     if(!document.getElementById('ls-boutique-css')&&!document.getElementById('ls-styles')){const css=document.createElement('style');css.id='ls-boutique-css';css.textContent=BOUTIQUE_CSS;document.head.appendChild(css);}
     w.innerHTML=renderBoutique(style,d)+buildTipHTML(d.relationType||'neutral');
     updateWidgetGlow(d.relationType||'neutral',d.score<0,d);
+  } else if(isPulse(d)){
+    const p=pulseData(d);w.innerHTML=pulseHeartSVG(style,p,appearanceColors()[p.color],relationshipHeartColor(d.relationType),'widget')+buildTipHTML(d.relationType||'neutral');updateWidgetGlow(d.relationType||'neutral',false,d);
   } else if (style === 'blur') {
     w.innerHTML = buildBlurHeart(d.score, d.maxScore, d.relationType || 'neutral');
     w.style.filter = '';
@@ -255,7 +258,7 @@ export function _renderWidgetContent(w) {
   if(view.empty){const n=w.querySelector('#ls-score-main,.ls-heart-num');if(n)n.textContent='—';const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='';}
   // Стрелка направления (тренд последних изменений)
   if (c.showTrend!==false) {
-    const tr = getTrend(d);
+    const tr = isPulse(d)?pulseData(d).history.at(-1)?.delta||null:getTrend(d);
     if (tr !== null) w.appendChild(buildTrendArrow(tr, c.widgetSize || 64));
   }
 }

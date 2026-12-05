@@ -1,4 +1,5 @@
-import { isPulse, pulseText, weather, progressLabel } from './living-bonds.js';
+import { isPulse, pulseText, weather, progressLabel, pulseData } from './living-bonds.js';
+import { livingModeHTML, pulseScale } from './living-ui.js';
 // Story Heart: explicit, preview-first manual analysis. No polling or extra background requests.
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getChatId, getNativeGroup, escHtml, toast, fmtScore } from './config.js';
@@ -6,7 +7,7 @@ import { getConnectionProfiles } from './ai.js';
 import { previewHistoryImport, applyHistoryImport, reviewGroupDiary, groupDiaryTargets, isGroupDiaryBusy, getGroupAutoStatus, configureGroupAuto, getAutoReviewStatus } from './slowburn-observer.js';
 import { relationshipState, characterReply, GROUP_DIARY_LIMIT, historySuggestedScore, branchKey, reviewInterval, groupDiaryStates } from './slowburn-core.js';
 import { refreshWidget, storyHeartColors, relationshipHeartColor, appearanceColors } from './heart.js';
-import { boutiqueSVG, isBoutique } from './heart-fx.js';
+import { boutiqueSVG, isBoutique, pulseHeartSVG } from './heart-fx.js';
 import { effectiveRelationship, relationshipLabel } from './relationship-model.js';
 import { autoStage } from './autostage.js';
 import { updatePromptInjection } from './prompt.js';
@@ -61,10 +62,11 @@ function storyVisual(d,c,isGroup,targets,selectedIds,record,known){
  if(!subject)return {outline:colors.muted,fill:colors.muted,score:0,max:100,shared:true,label:chosen.length?'Группа · '+chosen.length+' героев':'Выбери персонажа',stage:''};
  const spec=effectiveRelationship(subject,isGroup?known?.get(subject.id):record);
  const score=Number.isFinite(Number(subject.score))?Number(subject.score):0,max=Math.max(1,Number(subject.maxScore)||100);
- return {...storyHeartColors(score,max,spec.type,c.appearancePalette),score,max,shared:false,label:(isGroup?String(subject.name||'')+' · ':'')+relationshipLabel(spec),display:isPulse(subject)?pulseText(subject):fmtScore(score),caption:isPulse(subject)?'пульс':'/'+max,stage:isPulse(subject)?weather(subject):progressLabel(spec.type,score,max)||autoStage(score,max).label};
+ const p=isPulse(subject)?pulseData(subject):null;return {...storyHeartColors(score,max,spec.type,c.appearancePalette),...(p?{fill:colors[p.color],pulse:p}:{}),score,max,shared:false,label:(isGroup?String(subject.name||'')+' · ':'')+relationshipLabel(spec),display:isPulse(subject)?pulseText(subject):fmtScore(score),caption:isPulse(subject)?'пульс':'/'+max,stage:isPulse(subject)?weather(subject):progressLabel(spec.type,score,max)||autoStage(score,max).label};
 }
 function storyArt(style,v){
  const score=v.shared?0:v.score,max=v.max;
+ if(v.pulse)return pulseHeartSVG(style,v.pulse,v.fill,v.outline,'story-core');
  if(isBoutique(style))return boutiqueSVG(style,score,max,v.fill,{id:'story-core',outline:v.outline,water:false,display:v.display??fmtScore(score),caption:v.caption||'/'+max,showScore:!v.shared});
  const path='M60 108C44 94 9 70 9 36C9 10 42 3 60 27C78 3 111 10 111 36C111 70 76 94 60 108Z';
  const ratio=Math.max(0,Math.min(1,Math.abs(score)/(score<0?100:max))),y=108-ratio*96,flip=score<0?' transform="rotate(180 60 60)"':'';
@@ -76,7 +78,7 @@ export function renderStoryCore(){
  const connection=document.getElementById('ls-story-connection');
  if(connection&&!profile&&connection.dataset.lsChat!==String(getChatId()))connection.open=true;
  if(connection)connection.dataset.lsChat=String(getChatId());
- const groupAutoOpen=host.querySelector('details.ls-story-auto')?.open;
+ const groupAutoOpen=host.querySelector('details.ls-story-auto')?.open;const livingOpen=new Set([...host.querySelectorAll('details[data-ls-fold][open]')].map(e=>e.dataset.lsFold));
  const locked=busy||isGroupDiaryBusy(d),record=isGroup?null:relationshipState(d,chat()).record,known=isGroup?groupDiaryStates(d,chat(),targets):null;const initial=isGroup?targets.some(n=>selected.has(String(n.id))&&!known.has(n.id)):!record||!record.summary||!record.allowed||!record.barrier;
  const v=storyVisual(d,c,isGroup,targets,selected,record,known);
  const animate=busy&&c.heartFx!==false;
@@ -86,9 +88,9 @@ export function renderStoryCore(){
  h+='<div class="ls-story-body"><div class="ls-story-map"><svg class="ls-story-lines" viewBox="0 0 300 150" preserveAspectRatio="none" aria-hidden="true">';
  const lines=['M50 25 Q110 25 150 75','M250 25 Q190 25 150 75','M50 75 H150','M250 75 H150','M50 125 Q110 125 150 75','M250 125 Q190 125 150 75'];
  for(let i=0;i<fields.length;i++)h+='<path d="'+lines[i]+'" class="'+(items.includes(fields[i][0])?'':'off')+'"/>';
- h+='</svg><div class="ls-story-heart'+(animate?' work':'')+'"><div class="ls-story-art">'+storyArt(c.heartStyle||'svg',v)+'</div><span class="ls-story-center-label">LOVE CORE</span></div>';
+ h+='</svg><div class="ls-story-heart'+(animate?' work':'')+'"><div class="ls-story-art">'+storyArt(c.heartStyle||'svg',v)+'</div><span class="ls-story-center-label">'+(v.pulse?'LIVING BOND':'LOVE CORE')+'</span></div>';
  for(let i=0;i<fields.length;i++){const [key,label,ic]=fields[i],on=items.includes(key),disabled=locked||(key==='score'&&isGroup)||(key==='relation'&&initial);h+='<button type="button" class="ls-story-node" data-ls-act="story-core-field" data-v="'+key+'" style="grid-column:'+(i%2?3:1)+';grid-row:'+(Math.floor(i/2)+1)+'" aria-pressed="'+on+'"'+(disabled?' disabled':'')+' title="'+(key==='score'&&isGroup?'Очки группы не пересчитываются AI':key==='relation'&&initial?'Нужна исходная связь для первого анализа':label)+'">'+icon(ic)+'<span>'+label+'</span></button>';}
- h+='</div><div class="ls-story-legend"><span><i class="ls-story-dot" style="--ls-story-dot:'+v.outline+'" aria-hidden="true"></i>'+escHtml(v.label)+'</span>'+(v.shared?'':'<span><i class="ls-story-dot" style="--ls-story-dot:'+v.fill+'" aria-hidden="true"></i>'+escHtml(v.stage)+'</span>')+'</div><div class="ls-story-caption">Выбрано: '+items.length+' · один объединённый запрос. Невыбранные разделы сохраняются. При обрезанном ответе возможен повтор согласно настройкам.'+(initial?' Для первого анализа нужна исходная связь.':'')+'</div>';
+ h+='</div><div class="ls-story-legend"><span><i class="ls-story-dot" style="--ls-story-dot:'+v.outline+'" aria-hidden="true"></i>'+escHtml(v.label)+'</span>'+(v.shared?'':'<span><i class="ls-story-dot" style="--ls-story-dot:'+v.fill+'" aria-hidden="true"></i>'+escHtml(v.stage)+'</span>')+'</div>'+(!isGroup?livingModeHTML(d,record,c):v.pulse?pulseScale(targets.find(n=>selected.has(String(n.id)))):'')+'<div class="ls-story-caption">Выбрано: '+items.length+' · один объединённый запрос. Невыбранные разделы сохраняются. При обрезанном ответе возможен повтор согласно настройкам.'+(initial?' Для первого анализа нужна исходная связь.':'')+'</div>';
  if(isGroup){h+='<div class="ls-story-caption">Герои: '+selected.size+'/'+GROUP_DIARY_LIMIT+' · очки сохраняются</div><div class="ls-actions"><button type="button" class="menu_button" data-ls-act="story-core-all"'+(locked?' disabled':'')+'>Выбрать до '+GROUP_DIARY_LIMIT+'</button><button type="button" class="menu_button" data-ls-act="story-core-clear"'+(locked?' disabled':'')+'>Снять выбор</button></div><div class="ls-story-targets">';
  for(const n of targets){const id=String(n.id),on=selected.has(id);h+='<label class="checkbox_label"><input type="checkbox" data-ls-story-target value="'+escHtml(id)+'"'+(on?' checked':'')+((locked||(!on&&selected.size>=GROUP_DIARY_LIMIT))?' disabled':'')+'><i class="ls-story-dot" style="--ls-story-dot:'+relationshipHeartColor(effectiveRelationship(n,known?.get(n.id)).type,c.appearancePalette)+'" aria-hidden="true"></i>'+escHtml(n.name)+'</label>';}
  h+='</div>';}
@@ -105,7 +107,7 @@ export function renderStoryCore(){
  }
  const base=d._autoBaseline;const t=!isGroup&&base?.timeline&&Number.isInteger(base.before)&&base.before<=chat().length&&base.contextKey===branchKey(chat(),base.before)?base.timeline:null;
  if(t)h+='<div class="ls-story-caption">'+escHtml(timelineText(t))+'</div>';
- host.innerHTML=h+'</div></section>';
+ host.innerHTML=h+'</div></section>';for(const e of host.querySelectorAll('details[data-ls-fold]'))if(livingOpen.has(e.dataset.lsFold))e.open=true;
 }
 export function storyCoreChange(el,refresh){
  if(!el?.dataset)return false;

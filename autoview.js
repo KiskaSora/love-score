@@ -1,5 +1,6 @@
 import { effectiveRelationship, relationshipLabel } from './relationship-model.js';
 import { isPulse, pulseText, weather, setLivingMode, signalView, effectiveAgreement } from './living-bonds.js';
+import { livingModeHTML, LIVING_CSS } from './living-ui.js';
 // Интерфейс автоматического слоубёрна: карточка режима, быстрый старт, «Профиль и память»,
 // лента оценок, песочница, статус на сердечке, простой вид. Данные берёт из метаданных чата и настроек.
 import { saveSettingsDebounced } from '../../../../script.js';
@@ -253,9 +254,7 @@ function syncOverviewContext(){
 function livingHTML(n,record,group=false){
  const id=group===true?String(n.id):'',attr=' data-ls-living-id="'+escHtml(id)+'"';
  const sel=(key,values,current)=>'<select '+attr+' data-ls-living="'+key+'">'+values.map(([k,v])=>'<option value="'+k+'"'+(current===k?' selected':'')+'>'+v+'</option>').join('')+'</select>';
- const ready=n.score>=n.maxScore||n._livingReached||isPulse(n);
- let h='';
- if(ready){h+='<div class="ls-pbox"><b>'+(isPulse(n)?'Пульс '+pulseText(n)+' · '+weather(n):'Максимум отношений достигнут')+'</b><div class="ls-hint">'+(isPulse(n)?'Накопленные очки сохранены. 0 — равновесие.':'Выбери, как продолжить историю.')+'</div>'+sel('mode',[['','Выбери режим'],['grow','Продолжить развитие'],['pulse','Живые отношения'],['classic','Оставить как есть']],n._livingMode||'')+'<label class="ls-setup-row">Новый максимум <input type="number" min="'+(Number(n.maxScore)+1)+'" max="1000000" placeholder="'+Math.ceil(n.maxScore*1.5)+'" class="ls-num-input" '+attr+' data-ls-living="raise"></label>'+(isPulse(n)&&cfg().heartDesires!==false&&record?.next?'<div class="ls-hint"><i class="fa-solid fa-gift"></i> '+(cfg().heartDesiresHidden===false?escHtml(record.next):'Персонаж что-то задумал…')+'</div>':'')+'</div>';}
+ let h=group===true||group==='main'?livingModeHTML(n,record,cfg(),id):'';
  if(group&&cfg().heartStrings!==false){const a=n._bondAgreement||{},observed=effectiveAgreement(n,record);h+='<details class="ls-fold" data-ls-fold="boundaries"><summary>Формат отношений</summary><div class="ls-hint">По истории: '+escHtml(({accepted:'согласен',refused:'не согласен',conditional:'с условиями',discussing:'обсуждается',withdrawn:'отозвал согласие'})[observed.consent]||'не установлено')+' · '+escHtml(({known:'знает',unknown:'не знает',suspect:'подозревает'})[observed.awareness]||'осведомлённость не установлена')+'</div><label>Предпочтение '+sel('preference',[['auto','По характеру'],['exclusive','Моногамия'],['conditional','Готов обсуждать'],['poly','Полиамория'],['open','Открытая связь'],['indifferent','Не требует исключительности']],a.preference||'auto')+'</label><label>Знание о других '+sel('awareness',[['story','По сюжету'],['unknown','Не знает'],['suspect','Подозревает'],['known','Знает']],a.awareness||'story')+'</label><label>Договорённость '+sel('consent',[['auto','По сюжету'],['unknown','Не обсуждалось'],['discussing','Обсуждается'],['accepted','Согласен'],['conditional','С условиями'],['refused','Не согласен'],['withdrawn','Отозвал согласие']],a.consent||'auto')+'</label><label>Ревность '+sel('jealousy',[['auto','По характеру'],['low','Слабая'],['medium','Умеренная'],['high','Сильная']],a.jealousy||'auto')+'</label><input class="text_pole" maxlength="160" placeholder="Условия (необязательно)" value="'+escHtml(a.conditions||'')+'" '+attr+' data-ls-living="conditions"></details>';}
  return h;
 }
@@ -264,8 +263,8 @@ function livingChange(el){
  const d=chatLoveData(),id=el.dataset.lsLivingId,n=id?(d.groupNpcs||[]).find(x=>String(x.id)===id):d;if(!n)return true;
  if(k==='mode'||k==='raise'){if(k==='mode'&&!el.value)return true;if(!setLivingMode(n,k==='raise'?'raise':el.value,el.value)){toast('warning','Укажи новый максимум выше текущего.');return true;}}
  else if(['preference','awareness','consent','conditions','jealousy'].includes(k)){n._bondAgreement={...n._bondAgreement,[k]:String(el.value).slice(0,160)};}else return false;
- if(k==='mode'||k==='raise')for(const e of d._msgSnapshots||[]){const snap=id?e.snap?.groupNpcs?.find(x=>String(x.id)===id):e.snap;if(snap){snap._livingPulse=n._livingPulse??null;snap._livingReached=n._livingReached??null;if(isPulse(n))snap.score=n.score;}}
- saveSettingsDebounced();updatePromptInjection();refreshWidget();autoviewSync();return true;
+ if(k==='mode'||k==='raise')for(const e of d._msgSnapshots||[]){const snap=id?e.snap?.groupNpcs?.find(x=>String(x.id)===id):e.snap;if(snap){snap._livingPulse=n._livingPulse??null;snap._livingReached=n._livingReached??null;snap._livingHistory=structuredClone(n._livingHistory??null);if(isPulse(n))snap.score=n.score;}}
+ saveSettingsDebounced();updatePromptInjection();refreshWidget();autoviewSync();document.dispatchEvent(new CustomEvent('ls-living-mode-changed'));return true;
 }
 function renderOverview() {
   const host = $id('ls-story-manual-tools'), overview=$id('ls-auto-overview'); if (!host||!overview) return;
@@ -298,7 +297,7 @@ function renderOverview() {
 
   const lastMessage=chatArr().at(-1),canRetry=autoModeActive()&&lastMessage&&!lastMessage.is_user&&!lastMessage.is_system;
   const overviewOpen=new Set(same?[...overview.querySelectorAll('details[id][open]')].map(e=>e.id):[]);
-  overview.innerHTML=relationshipOverviewHTML()+latestScore+(!getNativeGroup()?livingHTML(d,relationshipState(d,chatArr()).record,c.groupMode?'main':false):'');
+  overview.innerHTML=(!getNativeGroup()&&c.groupMode?livingHTML(d,relationshipState(d,chatArr()).record,'main'):'')+relationshipOverviewHTML()+(isPulse(d)?'':latestScore);
   for(const item of overview.querySelectorAll('details[id]'))if(overviewOpen.has(item.id))item.open=true;
   host.innerHTML = `<details class="ls-fold" id="ls-story-manual"><summary>${ico('fa-pen')} Ручные настройки связи</summary>${relationshipSettingsHTML()}${historyImportHTML({manualOnly:true})}${setup}<label class="checkbox_label"><input type="checkbox" id="ls-heart-signals" ${c.heartSignals!==false?'checked':''}> Живые эмоции</label><label class="checkbox_label"><input type="checkbox" id="ls-heart-desires" ${c.heartDesires!==false?'checked':''}> Желания сердца</label><label class="checkbox_label"><input type="checkbox" id="ls-heart-desires-hidden" ${c.heartDesiresHidden!==false?'checked':''}> Скрывать сюрпризы</label><label class="ls-setup-row">Частота инициативы <select id="ls-heart-desire-pace">${[['rare','Редко'],['natural','По ситуации'],['active','Чаще']].map(([k,t])=>`<option value="${k}"${(c.heartDesirePace||'natural')===k?' selected':''}>${t}</option>`).join('')}</select></label><label class="checkbox_label"><input type="checkbox" id="ls-heart-strings" ${c.heartStrings!==false?'checked':''}> Договорённости в группе</label></details>`
     + `<details class="ls-fold ls-tools" id="ls-overview-tools"><summary>${ico('fa-flask')} Проверка последнего ответа и расход токенов</summary>${retry}
@@ -530,6 +529,7 @@ async function sandbox() {
 function onClick(e) {
   const b = e.target.closest?.('[data-ls-act]'); if (!b||b.disabled||!b.closest('.ls-panel-inner')) return;
   const c = cfg(), d = chatLoveData(), act = b.dataset.lsAct;
+  if(act==='living-mode'||act==='living-raise'){e.preventDefault();const value=act==='living-raise'?b.closest('.ls-living-raise')?.querySelector('.ls-living-max')?.value:b.dataset.v;if(value!=null)livingChange({dataset:{lsLiving:act==='living-raise'?'raise':'mode',lsLivingId:b.dataset.lsLivingId||''},value});return;}
   if(storyCoreClick(b,e,autoviewSync))return;
   if (act === 'inject-refresh') { updatePromptInjection(); autoviewSync(); return; }
   if (act === 'inject-copy') { const text=getCurrentInjection()?.text; if(text)copyText(text).then(ok=>toast(ok?'success':'warning',ok?'Инжект скопирован':'Не удалось скопировать')); return; }
@@ -664,7 +664,7 @@ export function bindAutoView() {
 }
 
 // ─── Стили ────────────────────────────────────────────────────────────────────
-const AUTO_CSS = `
+const AUTO_CSS = LIVING_CSS + `
 .ls-auto-on:not(.ls-reveal-manual) .ls-hide-auto{display:none!important}
 .ls-panel-inner:not(.ls-auto-on) .ls-show-auto,.ls-panel-inner:not(.ls-auto-on) .ls-auto-only{display:none!important}
 .ls-auto-on.ls-reveal-manual .ls-hide-auto{opacity:.5}
