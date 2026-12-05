@@ -84,17 +84,21 @@ export function importStories(store,stories,{replace=new Set(),selected=null}={}
   if(selected&&!selected.has(e.id)){skipped++;continue;}
   if(Object.hasOwn(next,e.id)&&!replace.has(e.id)){skipped++;continue;}
   if(Object.hasOwn(next,e.id))replaced++;else added++;
-  const d=cleanCopy(e.data);if(e.messages)d._archiveMessages=cleanCopy(e.messages);d._archiveLabel=e.label;next[e.id]=d;
+  const d=cleanCopy(e.data);if(e.messages){if(d._archiveMessages&&d._archiveMessages.key!==e.messages.key)d._archivePreviousMessages=d._archiveMessages;d._archiveMessages=cleanCopy(e.messages);}d._archiveLabel=e.label;next[e.id]=d;
  }
  return {store:next,added,replaced,skipped};
 }
 export function transferStory(e,chat){
  const d=cleanCopy(e.data),m=e.messages||d._archiveMessages;
+ const source={baseline:d._autoBaseline||null,groupDiary:d._groupDiary||[],memoryOverrides:d._heartMemoryOverrides||[],snapshots:d._msgSnapshots||[],messages:d._archiveMessages||null};
+ d._archiveTransferSource=source;
  d._msgSnapshots=[];d._autoFloor=chat.length;d._autoLocalStart=chat.length;
  delete d._autoBaseline;delete d._groupDiary;delete d._groupAuto;delete d._autoProfileAttempt;delete d._heartMemoryOverrides;
  if(d._autoProfile)d._autoProfile.manual=true;
- if(m?.solo){d._autoBaseline={...cleanCopy(m.solo),before:chat.length,contextKey:branchKey(chat),source:'archive',at:Date.now()};}
- if(m?.groups?.length){const states=m.groups.map(g=>{const n=(d.groupNpcs||[]).find(x=>String(x.id)===g.id);return n&&g.state?{identity:groupDiaryIdentity(n),state:cleanCopy(g.state)}:null;}).filter(Boolean);if(states.length&&chat.length)d._groupDiary=[{before:chat.length,contextKey:groupDiaryKey(chat),states,at:Date.now()}];}
+ const portable=m?.solo||source.baseline;
+ if(portable){d._autoBaseline={...cleanCopy(portable),before:chat.length,contextKey:branchKey(chat),source:'archive',at:Date.now()};}
+ const groups=m?.groups?.length?m.groups:(d.groupNpcs||[]).map(n=>({id:String(n.id),state:[...source.groupDiary].reverse().flatMap(c=>Array.isArray(c?.states)?c.states:[]).find(e=>e?.identity===groupDiaryIdentity(n))?.state}));
+ if(groups.length){const states=groups.map(g=>{const n=(d.groupNpcs||[]).find(x=>String(x.id)===g.id);return n&&g.state?{identity:groupDiaryIdentity(n),state:cleanCopy(g.state)}:null;}).filter(Boolean);if(states.length)d._groupDiary=[{before:chat.length,contextKey:groupDiaryKey(chat),states,at:Date.now()}];}
  if(m)d._archiveMessages=cleanCopy(m);
  d._archiveLabel=e.label;
  return d;

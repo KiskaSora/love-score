@@ -3,6 +3,7 @@ import { saveSettingsDebounced, getRequestHeaders } from '../../../../script.js'
 import { cfg, getChat, getChatId, chatLoveData, escHtml, toast, ensureLDFields } from './config.js';
 import { invalidateAutoReview } from './slowburn-observer.js';
 import { captureChat, createArchive, parseArchive, importStories, restoreReviews, transferStory, ARCHIVE_LIMIT, validId } from './archive-core.js';
+import { branchKey } from './slowburn-core.js';
 const $=id=>document.getElementById(id),esc=escHtml;
 const icon=n=>'<i class="fa-solid '+n+'" aria-hidden="true"></i>';
 let draft=null,busy=false;
@@ -16,7 +17,7 @@ export function renderArchive(){
  if(!$('ls-archive'))return;
  const all=entries(),q=String($('ls-archive-search')?.value||'').toLowerCase();
  $('ls-archive-stats').innerHTML='<div><small>Истории</small><b>'+all.length+'</b></div><div><small>Объём записей</small><b>'+bytes(new TextEncoder().encode(JSON.stringify(cfg().chatLoveData||{})).length)+'</b></div>';
- $('ls-archive-list').innerHTML=all.filter(([id,d])=>label(id,d).toLowerCase().includes(q)).map(([id,d])=>'<div class="ls-archive-row"><span class="ls-archive-row-icon">'+icon('fa-heart')+'</span><span class="ls-archive-row-label"><b>'+esc(label(id,d))+'</b><small>'+(id===current()?'Текущая история · ':'')+(d._livingMode==='pulse'?'Устоявшаяся связь':esc(d.score)+' / '+esc(d.maxScore))+(d.groupNpcs?.length?' · '+d.groupNpcs.length+' героев':'')+'</small></span><button type="button" class="ls-archive-icon-btn" data-archive="one" data-id="'+esc(id)+'" title="Экспортировать историю" aria-label="Экспортировать историю">'+icon('fa-download')+'</button></div>').join('')||'<div class="ls-archive-note">Историй не найдено</div>';
+ $('ls-archive-list').innerHTML=all.filter(([id,d])=>label(id,d).toLowerCase().includes(q)).map(([id,d])=>'<div class="ls-archive-row"><span class="ls-archive-row-icon">'+icon('fa-heart')+'</span><span class="ls-archive-row-label"><b>'+esc(label(id,d))+'</b><small>'+(id===current()?'Текущая история · ':'')+(d._livingMode==='pulse'?'Устоявшаяся связь':esc(d.score)+' / '+esc(d.maxScore))+(d.groupNpcs?.length?' · '+d.groupNpcs.length+' героев':'')+(d._archiveMessages?' · записи AI ожидают совпадения чата':'')+'</small></span><button type="button" class="ls-archive-icon-btn" data-archive="one" data-id="'+esc(id)+'" title="Экспортировать историю" aria-label="Экспортировать историю">'+icon('fa-download')+'</button></div>').join('')||'<div class="ls-archive-note">Историй не найдено</div>';
 }
 const work=html=>{const e=$('ls-archive-work');if(e)e.innerHTML=html;};
 const controls=()=>'<div class="ls-archive-inline"><button type="button" class="menu_button" data-archive="cancel">Отмена</button>';
@@ -70,7 +71,7 @@ export function activateArchiveReviews(){
 async function commitImport(transfer,refresh){
  if(!draft||busy)return;busy=true;
  try{
- const a=draft,store=cfg().chatLoveData||{},cur=current();
+ const a=draft,store=cfg().chatLoveData||{},cur=current(),before=branchKey(getChat());
  const selected=new Set([...document.querySelectorAll('.ls-archive-import-check:checked')].map(e=>e.value)),policy=$('ls-archive-conflict')?.value||'keep';
  const replace=new Set(a.stories.filter(e=>selected.has(e.id)&&Object.hasOwn(store,e.id)&&policy!=='keep').map(e=>e.id));
  const victims=transfer?[cur]:[...replace];
@@ -82,7 +83,7 @@ async function commitImport(transfer,refresh){
   if(old.unavailable&&!window.confirm('Часть записей AI недоступна для резервной копии. Продолжить замену?'))return;
   download(old.archive);
  }
- if(current()!==cur||cfg().chatLoveData!==store||draft!==a)throw Error('Чат изменился, импорт отменён');
+ if(current()!==cur||branchKey(getChat())!==before||cfg().chatLoveData!==store||draft!==a)throw Error('Чат изменился, импорт отменён');
  invalidateAutoReview();
  if(transfer){const d=transferStory(a.stories[0],getChat());cfg().chatLoveData={...store,[cur]:ensureLDFields(d)};}
  else{const result=importStories(store,a.stories,{selected,replace});cfg().chatLoveData=result.store;toast('success','Добавлено: '+result.added+' · заменено: '+result.replaced+' · пропущено: '+result.skipped);}

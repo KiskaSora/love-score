@@ -165,7 +165,7 @@ export function compactGroupDiary(checkpoints,chat,npcs,limit=24){
 export function groupDiaryStates(d,chat,npcs=d?.groupNpcs||[]){
   const out=new Map(),wanted=new Map(npcs.map(n=>[groupDiaryIdentity(n),n.id])),keys=new Map();
   for(const cp of (Array.isArray(d?._groupDiary)?d._groupDiary:[]).slice().reverse()){
-    if(!Number.isInteger(cp?.before)||cp.before<1||cp.before>chat.length||!Array.isArray(cp.states))continue;
+    if(!Number.isInteger(cp?.before)||cp.before<0||cp.before>chat.length||!Array.isArray(cp.states))continue;
     if(!keys.has(cp.before))keys.set(cp.before,groupDiaryKey(chat,cp.before));
     if(cp.contextKey!==keys.get(cp.before))continue;
     for(const entry of cp.states){
@@ -237,7 +237,7 @@ function memoryOverrides(d,chat,scope){
  return map;
 }
 export function managedHeartMemories(d,chat,state,scope='solo'){
- const overrides=memoryOverrides(d,chat,scope),events=new Map(heartMemories(state).map(e=>[memoryKey(e),{...e,pinned:false}]));
+ const overrides=memoryOverrides(d,chat,scope),events=new Map(heartMemories(state).map(e=>[memoryKey(e),{...e,pinned:e.pinned===true}]));
  for(const [k,row] of overrides){
    if(row.action==='delete'){events.delete(k);continue;}
    if(row.action==='pin'||row.action==='keep'){

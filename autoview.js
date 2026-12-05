@@ -415,7 +415,7 @@ function renderEditor() {
 export function autoviewDash() {
   if (!autoModeActive()) return;
   const d = chatLoveData(), st = autoStage(d.score, d.maxScore);
-  const chip = $id('ls-dash-chip'); if (chip) { chip.textContent = isPulse(d)?'Пульс: '+pulseText(d)+' · '+weather(d):`Прогресс: ${d.score} / ${d.maxScore}`; chip.title = relationshipState(d,chatArr()).record?.summary || 'Очки не определяют близость'; chip.style.color = isPulse(d)?appearanceColors()[pulseData(d).color]:paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color; }
+  const chip = $id('ls-dash-chip'); if (chip) { chip.textContent = isPulse(d)?(Number(d._livingPulse||0)===0?'Равновесие':pulseText(d)+' · '+weather(d)):`Прогресс: ${d.score} / ${d.maxScore}`; chip.title = relationshipState(d,chatArr()).record?.summary || 'Очки не определяют близость'; chip.style.color = isPulse(d)?appearanceColors()[pulseData(d).color]:paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color; }
   const heart = $id('ls-dash-heart'); if (heart) heart.style.setProperty('--ls-dash-col',isPulse(d)?appearanceColors()[pulseData(d).color]:paletteHeartColor(d.score,d.maxScore,d.relationType)||st.color);
 }
 
