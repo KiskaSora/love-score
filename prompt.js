@@ -1,3 +1,4 @@
+import { applySignals, signalTags, signalCue, SIGNAL_RULE, applyProgress, livingCue, isPulse } from './living-bonds.js';
 import { saveSettingsDebounced, setExtensionPrompt, extension_prompt_types } from '../../../../script.js';
 import { cfg, chatLoveData, loveData, RELATION_TYPES, MIN_SCORE, PROMPT_KEY, toast, addToLog, roundScore, takeMsgSnapshot, restoreMsgSnapshot, takeFullState, restoreFullState, msgFp, getChat, getChatId, getAiMsgCount, getNativeGroup, findNativeNpc, syncGroupRoster, SNAP_CAP } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget, playWidgetFx } from './heart.js';
@@ -54,9 +55,9 @@ export function buildPrompt() {
   if(native){
     if(sp){
       const d=speakerView(real,sp);
-      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d)+'\n'+groupDiaryCue(managedHeartState(real,selected,diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
+      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d,diaries.get(sp.id))+'\n'+livingCue(sp,diaries.get(sp.id),{group:true,desires:c.heartDesires!==false})+'\n'+(c.heartSignals!==false?signalCue(sp,diaries.get(sp.id))+'\n'+SIGNAL_RULE:'')+'\n'+groupDiaryCue(managedHeartState(real,selected,diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
     }
-    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LOVE_SCORE:+0.1:short reason] --> or <!-- [LOVE_SCORE:0] -->. A non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
+    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LS:+0.1:short reason] --> or <!-- [LS:0] -->. A non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
   }
   // Solo with NPCs: use the same relationship engine, not Classic.
   // The main card has its own score; NPC changes use explicit stable IDs.
@@ -67,10 +68,10 @@ export function buildPrompt() {
     const rows=npcs.map(n=>{
       const state=managedHeartState(real,selected,diaries.get(n.id),heartMemoryScope(n),{forPrompt:true});
       const desc=n.skipDescInject?'':String(n.description||'').trim().slice(0,200);
-      return 'ID '+String(n.id)+' | '+String(n.name).slice(0,100)+' | '+n.score+'/'+n.maxScore+' | '+(RELATION_TYPES[n.relationType]?.label||'neutral')+(desc?' | '+desc:'')+(state?' | '+groupDiaryCue(state):'');
+      return 'ID '+String(n.id)+' | '+String(n.name).slice(0,100)+' | '+n.score+'/'+n.maxScore+' | '+(RELATION_TYPES[n.relationType]?.label||'neutral')+(desc?' | '+desc:'')+(state?' | '+groupDiaryCue(state):'')+' | '+relationshipGuidance(n,diaries.get(n.id))+' | '+livingCue(n,diaries.get(n.id),{group:true,desires:c.heartDesires!==false})+(c.heartSignals!==false?' | '+signalCue(n,diaries.get(n.id),String(n.id)):'');
     });
     prompt+='\n[INDIVIDUAL NPC RELATIONSHIPS]\n'+rows.join('\n').slice(0,4500);
-    prompt+='\nOnly update NPCs who actually interact with the player. Append one signed change per changed NPC outside reasoning: <!-- [NPC_SCORE:ID:+0.1:reason] --> or <!-- [NPC_SCORE:ID:-0.1:reason] -->. Every non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered to this NPC. Use the exact ID above. No absolute totals. Each NPC uses the same selected pace relative to their own maximum. No points are transferred between characters.';
+    prompt+='\nOnly update NPCs who actually interact with the player. Append one signed change per changed NPC outside reasoning: <!-- [NS:ID:+0.1:reason] --> or <!-- [NS:ID:-0.1:reason] -->. Every non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered to this NPC. Use the exact ID above. No absolute totals. Each NPC uses the same selected pace relative to their own maximum. No points are transferred between characters.'+(c.heartSignals!==false?' For involved NPCs append <!-- [NB:ID:L,A,B,H] --> using the same B values. Omit unaffected NPCs.':'');
   }
   return prompt;
 }
@@ -134,7 +135,7 @@ function applyTagScore(d, c, text, S, msg) {
   const st = tagStep({ text, score: d.score, pace: rec?.scorePace||c.autoSlowBurnPace, maxScore: d.maxScore, bigCD: d._autoBigCD });
   d._autoBigCD = st.bigCD;
   if (st.delta !== 0) {
-    const ov = d.score; d.score = clampS(ov + st.delta);
+    const ov = d.score; applyProgress(d,st.delta);
     const dl = roundScore(d.score - ov);
     if (dl !== 0) {
       addToLog(d, dl, st.reason || 'Модель не указала причину');
@@ -151,10 +152,18 @@ function applyNativeGroupScore(d,c,text,S,msg,group){
   const st=tagStep({text,score:author.score,pace:c.autoSlowBurnPace,maxScore:author.maxScore,bigCD:author._autoBigCD});
   author._autoBigCD=st.bigCD;
   const before=author.score;
-  author.score=roundScore(Math.max(MIN_SCORE,Math.min(author.maxScore,before+st.delta)));
+  applyProgress(author,st.delta);
   if(author.score!==before){addToLog(d,roundScore(author.score-before),st.reason || 'Модель не указала причину',false,author);S.renderGroupNpcs();S.pulse();}
   S.refresh();S.syncUI();S.renderScoreLog();
   if(author.score!==before)S.fx?.(before,author.score,{npcId:author.id,msg});
+}
+function updateSignals(d,c,text,msg){
+ if(c.heartSignals===false)return;
+ const tags=signalTags(text),native=getNativeGroup(),history=getChat(),before=Math.max(0,history.indexOf(msg));
+ if(!tags.size)return;
+ if(native){const n=findNativeNpc(d.groupNpcs,native.members,msg?.name,msg?.original_avatar);if(n)applySignals(n,tags.get(''),groupDiaryStates(d,history.slice(0,before)).get(n.id));return;}
+ applySignals(d,tags.get(''),relationshipState(d,history,before).record);
+ if(c.groupMode){const known=groupDiaryStates(d,history.slice(0,before));for(const n of d.groupNpcs||[])applySignals(n,tags.get(String(n.id)),known.get(n.id));}
 }
 function applyScoring(d,c,text,S,aiIndex,msg){
   const native=getNativeGroup();
@@ -165,7 +174,7 @@ function applyScoring(d,c,text,S,aiIndex,msg){
     for(const result of updates){
       const npc=d.groupNpcs.find(n=>n.id===result.id);
       if(!npc)continue;
-      const before=npc.score; npc.score=result.score;npc._autoBigCD=result.bigCD;
+      const before=npc.score; applyProgress(npc,result.delta);npc._autoBigCD=result.bigCD;
       if(npc.score!==before)addToLog(d,roundScore(npc.score-before),result.reason || 'Модель не указала причину',false,npc);
     }
     if(updates.length){S.renderGroupNpcs();S.renderScoreLog();S.syncUI();}
@@ -175,7 +184,7 @@ function applyScoring(d,c,text,S,aiIndex,msg){
   if(autoScoreSource(reviewed,autoTagScoring())==='tags'){applyTagScore(d,c,text,S,msg);return;}
   if(msg?.extra?.lsAutoUnverified===msg?.mes||!reviewed)return;
   const before=d.score;
-  d.score=roundScore(Math.max(MIN_SCORE,Math.min(d.maxScore,before+reviewed.delta)));
+  applyProgress(d,reviewed.delta);
   if(d.score!==before){addToLog(d,roundScore(d.score-before),reviewed.reason);S.pulse();}
   S.refresh();S.syncUI();S.renderScoreLog();
   if(d.score!==before)S.fx?.(before,d.score,{msg,special:S.freshReview===true&&reviewed.breakthrough===true&&!!reviewed.evidence});
@@ -205,9 +214,10 @@ export function resetStreamBuf() { _streamText = ''; }
 function restoreTagsFromStream(msg) {
   const buf = _streamText; _streamText = '';
   if (!buf || cfg().restoreStreamTag === false) return false;
-  if(parseScoreTag(msg.mes))return false;
   const tag=scoreTagText(buf);
-  const tags=tag?[tag[0]]:[];
+  const tags=tag&&!parseScoreTag(msg.mes)?[tag[0]]:[];
+  const existing=signalTags(msg.mes),stream=signalTags(buf);
+  for(const [id,v] of stream)if(!existing.has(id))tags.push('<!-- ['+(id?'NB:'+id:'B')+':'+(v.length?v.join(','):'0')+'] -->');
   if (!tags?.length) return false;
   const fixed = String(msg.mes || '').replace(/\s+$/, '') + '\n' + tags.join('\n');
   msg.mes = fixed;
@@ -224,7 +234,7 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs,
     if (!chat?.length) return;
     const msg = chat[chat.length-1]; if (!msg || msg.is_user || msg.is_system) return;
     const prior=branchRecord(chat,chat.length-1),tagMode=autoModeActive()&&autoScoreSource(prior,autoTagScoring())==='tags';
-    const restored = type==='ls-force-review'||(autoModeActive()&&!tagMode) ? false : restoreTagsFromStream(msg);
+    const restored = type==='ls-force-review' ? false : restoreTagsFromStream(msg);
     let text = msg.mes || '';
     const d = chatLoveData();
     const c = cfg();
@@ -261,6 +271,7 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs,
       syncUI, renderScoreLog, renderGroupNpcs,
     };
     // Режим тегов: сердечко двигается сразу, не дожидаясь пересмотра AI (он идёт после и очки не трогает).
+    updateSignals(d,c,text,msg);
     if (tagMode) applyScoring(d, c, text, liveS, getAiMsgCount(), msg);
 
     if (autoModeActive()) {
@@ -316,6 +327,7 @@ export function onMessageSwiped(mesId, ui) {
     const pending = Array.isArray(msg.swipes) && (msg.swipe_id ?? 0) >= msg.swipes.length;
     if (!pending) {
       entry.key = msgFp(msg);
+      updateSignals(d,c,msg.mes||'',msg);
       applyScoring(d, c, msg.mes || '', {
         toast, pulse: pulseWidget, flip: flipWidget, refresh: refreshWidget,
         syncUI(){}, renderScoreLog(){}, renderMilestones(){}, renderGroupNpcs(){},

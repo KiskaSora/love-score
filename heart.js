@@ -1,3 +1,4 @@
+import { isPulse, pulseText } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend, getNativeGroup, getChat, getChatId, findNativeNpc } from './config.js';
 import { tr as i18nTr } from './i18n.js';
@@ -231,7 +232,7 @@ export function _renderWidgetContent(w) {
   const view=widgetRelationshipView(), d=view.data, c=cfg();
   applyAppearance();
   const style = c.heartStyle || 'svg';
-  const signature=JSON.stringify([getChatId(),style,d.id,d.score,d.maxScore,d.relationType,view.label,view.empty,c.appearancePalette,c.heartFx,c.heartFxWater,c.showTrend,getTrend(d),c.widgetSize]);
+  const signature=JSON.stringify([getChatId(),style,d.id,d.score,d.maxScore,d.relationType,view.label,view.empty,c.appearancePalette,c.heartFx,c.heartFxWater,c.showTrend,getTrend(d),c.widgetSize,d._livingMode,d._livingPulse]);
   if(isBoutique(style)&&rendered.get(w)===signature&&w.querySelector('.ls-bt')){updateWidgetGlow(d.relationType||'neutral',d.score<0,d);return;}
   rendered.set(w,signature);
   if(isBoutique(style)){
@@ -246,6 +247,7 @@ export function _renderWidgetContent(w) {
     w.innerHTML = buildHeartSVG(d.score, d.maxScore, d.relationType || 'neutral');
     updateWidgetGlow(d.relationType || 'neutral', d.score < 0,d);
   }
+  if(isPulse(d)){const num=w.querySelector('#ls-score-main,.ls-heart-num');if(num)num.textContent=pulseText(d);const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='пульс';}
   if(view.label){
     const label=document.createElement('span');label.className='ls-widget-character';label.textContent=view.label;w.appendChild(label);
     w.setAttribute('aria-label',view.empty?'Группа: пока нет данных':view.label+' '+fmtScore(d.score)+' / '+d.maxScore);

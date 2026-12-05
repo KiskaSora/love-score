@@ -1,3 +1,4 @@
+import { isPulse, pulseText, weather, setLivingMode, signalView } from './living-bonds.js';
 // Интерфейс автоматического слоубёрна: карточка режима, быстрый старт, «Профиль и память»,
 // лента оценок, песочница, статус на сердечке, простой вид. Данные берёт из метаданных чата и настроек.
 import { saveSettingsDebounced } from '../../../../script.js';
@@ -248,6 +249,24 @@ function syncOverviewContext(){
   const id=getChatId();if(overviewChat!==id){overviewChat=id;overviewEpoch++;_sandboxHtml='';_maxHtml='';_editing=false;_injectOpen=false;}
   return overviewEpoch;
 }
+function livingHTML(n,record,group=false){
+ const id=group?String(n.id):'',attr=' data-ls-living-id="'+escHtml(id)+'"';
+ const sel=(key,values,current)=>'<select '+attr+' data-ls-living="'+key+'">'+values.map(([k,v])=>'<option value="'+k+'"'+(current===k?' selected':'')+'>'+v+'</option>').join('')+'</select>';
+ const ready=n.score>=n.maxScore||n._livingReached||isPulse(n),m=signalView(n,record).meters;
+ const signals=[['liking','Симпатия'],['attraction','Притяжение'],['attachment','Привязанность'],['hurt','Обида']].filter(([k])=>Number.isFinite(m[k])).map(([k,t])=>'<span class="ls-chip">'+t+' '+Math.round(m[k]*10)+'%</span>').join('');
+ let h='<div class="ls-chips">'+signals+'</div>';
+ if(ready){h+='<div class="ls-pbox"><b>'+(isPulse(n)?'Пульс '+pulseText(n)+' · '+weather(n):'Максимум отношений достигнут')+'</b><div class="ls-hint">'+(isPulse(n)?'Накопленные очки сохранены. 0 — равновесие.':'Выбери, как продолжить историю.')+'</div>'+sel('mode',[['grow','Продолжить развитие'],['pulse','Живые отношения'],['classic','Оставить как есть']],n._livingMode||'grow')+'<label class="ls-setup-row">Новый максимум <input type="number" min="'+(Number(n.maxScore)+1)+'" max="1000000" placeholder="'+Math.ceil(n.maxScore*1.5)+'" class="ls-num-input" '+attr+' data-ls-living="raise"></label>'+(isPulse(n)&&cfg().heartDesires!==false&&record?.next?'<div class="ls-hint"><i class="fa-solid fa-gift"></i> '+(cfg().heartDesiresHidden===false?escHtml(record.next):'Персонаж что-то задумал…')+'</div>':'')+'</div>';}
+ if(group){const a=n._bondAgreement||{};h+='<details class="ls-fold" data-ls-fold="boundaries"><summary>Формат отношений</summary><label>Предпочтение '+sel('preference',[['auto','По характеру'],['exclusive','Моногамия'],['conditional','Готов обсуждать'],['poly','Полиамория'],['open','Открытая связь']],a.preference||'auto')+'</label><label>Знание о других '+sel('awareness',[['story','По сюжету'],['unknown','Не знает'],['suspect','Подозревает'],['known','Знает']],a.awareness||'story')+'</label><label>Договорённость '+sel('consent',[['unknown','Не обсуждалось'],['discussing','Обсуждается'],['accepted','Согласен'],['conditional','С условиями'],['refused','Не согласен'],['withdrawn','Отозвал согласие']],a.consent||'unknown')+'</label><input class="text_pole" maxlength="160" placeholder="Условия (необязательно)" value="'+escHtml(a.conditions||'')+'" '+attr+' data-ls-living="conditions"></details>';}
+ return h;
+}
+function livingChange(el){
+ const k=el?.dataset?.lsLiving;if(!k)return false;
+ const d=chatLoveData(),id=el.dataset.lsLivingId,n=id?(d.groupNpcs||[]).find(x=>String(x.id)===id):d;if(!n)return true;
+ if(k==='mode'||k==='raise'){if(!setLivingMode(n,k==='raise'?'raise':el.value,el.value)){toast('warning','Укажи новый максимум выше текущего.');return true;}}
+ else if(['preference','awareness','consent','conditions'].includes(k)){n._bondAgreement={...n._bondAgreement,[k]:String(el.value).slice(0,160)};}else return false;
+ if(k==='mode'||k==='raise')for(const e of d._msgSnapshots||[]){const snap=id?e.snap?.groupNpcs?.find(x=>String(x.id)===id):e.snap;if(snap){snap._livingPulse=n._livingPulse??null;snap._livingReached=n._livingReached??null;}}
+ saveSettingsDebounced();updatePromptInjection();refreshWidget();autoviewSync();return true;
+}
 function renderOverview() {
   const host = $id('ls-story-manual-tools'), overview=$id('ls-auto-overview'); if (!host||!overview) return;
   const d = chatLoveData(), st = autoStage(d.score, d.maxScore), last = latestReview(chatArr(), d._autoFloor || 0);
@@ -279,9 +298,9 @@ function renderOverview() {
 
   const lastMessage=chatArr().at(-1),canRetry=autoModeActive()&&lastMessage&&!lastMessage.is_user&&!lastMessage.is_system;
   const overviewOpen=new Set(same?[...overview.querySelectorAll('details[id][open]')].map(e=>e.id):[]);
-  overview.innerHTML=relationshipOverviewHTML()+latestScore;
+  overview.innerHTML=relationshipOverviewHTML()+latestScore+(!getNativeGroup()?livingHTML(d,relationshipState(d,chatArr()).record):'');
   for(const item of overview.querySelectorAll('details[id]'))if(overviewOpen.has(item.id))item.open=true;
-  host.innerHTML = `<details class="ls-fold" id="ls-story-manual"><summary>${ico('fa-pen')} Ручные настройки связи</summary>${relationshipSettingsHTML()}${historyImportHTML({manualOnly:true})}${setup}</details>`
+  host.innerHTML = `<details class="ls-fold" id="ls-story-manual"><summary>${ico('fa-pen')} Ручные настройки связи</summary>${relationshipSettingsHTML()}${historyImportHTML({manualOnly:true})}${setup}<label class="checkbox_label"><input type="checkbox" id="ls-heart-signals" ${c.heartSignals!==false?'checked':''}> Живые эмоции</label><label class="checkbox_label"><input type="checkbox" id="ls-heart-desires" ${c.heartDesires!==false?'checked':''}> Желания сердца</label><label class="checkbox_label"><input type="checkbox" id="ls-heart-desires-hidden" ${c.heartDesiresHidden!==false?'checked':''}> Скрывать сюрпризы</label></details>`
     + `<details class="ls-fold ls-tools" id="ls-overview-tools"><summary>${ico('fa-flask')} Проверка последнего ответа и расход токенов</summary>${retry}
     <div class="ls-actions">${canRetry&&!retry?`<button type="button" class="menu_button" data-ls-act="retry"${_status.state==='work'?' disabled':''}>${ico('fa-rotate')} Переоценить (AI)</button>`:''}
     <button type="button" class="menu_button" data-ls-act="sandbox"${_busy.sandbox?' disabled':''}>${ico(_busy.sandbox?'fa-circle-notch fa-spin':'fa-flask')} Пробная оценка (AI)</button></div>
@@ -453,7 +472,7 @@ function renderOverviewHeroes(){
     ${npcs.length?npcs.map(n=>{
       const av=npcAvatarSource(n),score=Number(n.score)||0,max=Math.max(1,Number(n.maxScore)||100),pct=Math.min(100,Math.abs(score)/(score<0?100:max)*100),rt=RELATION_TYPES[n.relationType]||RELATION_TYPES.neutral,r=states.get(n.id);
       return `<details class="ls-hero-diary" data-nid="${escHtml(n.id)}"${opened.has(String(n.id))?' open':''}><summary class="ls-hero-row"><span class="ls-hero-avatar">${ico('fa-user')}${av?`<img src="${escHtml(av)}" alt="" onerror="this.style.display='none'">`:''}</span><span class="ls-hero-info"><b>${escHtml(n.name||'NPC')}</b><small>${escHtml(rt.label)}</small><span class="ls-hero-bar"><i style="width:${pct}%;background:var(--ls-${score<0?'blue':'rose'})"></i></span></span><strong style="color:var(--ls-${score<0?'blue':'rose'})">${escHtml(String(score))}<small>/${max}</small><button type="button" class="ls-story-hero-quick" data-ls-act="story-core-open" data-nid="${escHtml(n.id)}" aria-label="AI-анализ: ${escHtml(n.name)}" title="Быстрый AI-анализ">${ico('fa-wand-magic-sparkles')} AI</button></strong>${ico('fa-chevron-down')}</summary>
-      <div class="ls-hero-diary-body">${r?`<div class="ls-dossier-meters">${meter(r,'liking','Симпатия','rose')}${meter(r,'trust','Доверие','blue')}${meter(r,'attraction','Притяжение','sand')}${meter(r,'attachment','Привязанность','sage')}</div>${part('Между вами сейчас',r.summary)}<details class="ls-fold" data-ls-fold="details"${innerOpened.has(n.id+':details')?' open':''}><summary>Подробнее об отношениях</summary>${part('Внутреннее противоречие',r.tension)}${part('Что изменилось',r.whatChanged)}${part('Память',r.memory)}${part('Личный барьер',r.barrier)}${part('Возможный следующий шаг',r.next)}${r.timeline?part('Хронология','Знакомы: '+(r.timeline.known||'не указано')+' · Вместе: '+(r.timeline.together||'не указано')):''}${r.attachmentProfile&&Object.values(r.attachmentProfile).some(Boolean)?`<details class="ls-fold" data-ls-fold="attachment"${innerOpened.has(n.id+':attachment')?' open':''}><summary>Индивидуальный характер связи</summary>${part('Как формируется привязанность',r.attachmentProfile.bondStyle)}${part('Что действительно сближает',r.attachmentProfile.earnsCloseness)}${part('Как проявляет заботу',r.attachmentProfile.showsCare)}${part('Что заставляет отдаляться',r.attachmentProfile.pullsAway)}</details>`:''}${r.emotionTags?.length?`<div class="ls-chips">${r.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div>`:''}${r.secretThought?`<details class="ls-fold" data-ls-fold="thought"${innerOpened.has(n.id+':thought')?' open':''}><summary>${ico('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(r.secretThought)}</div></details>`:''}</details>${heartMemoryHTML(r,{group:true,npc:n,open:innerOpened.has(n.id+':memory')})}`:'<div class="ls-hint">Эмоции пока не оценены.</div>'}
+      <div class="ls-hero-diary-body">${livingHTML(n,r,true)}${r?`<div class="ls-dossier-meters">${meter(r,'liking','Симпатия','rose')}${meter(r,'trust','Доверие','blue')}${meter(r,'attraction','Притяжение','sand')}${meter(r,'attachment','Привязанность','sage')}</div>${part('Между вами сейчас',r.summary)}<details class="ls-fold" data-ls-fold="details"${innerOpened.has(n.id+':details')?' open':''}><summary>Подробнее об отношениях</summary>${part('Внутреннее противоречие',r.tension)}${part('Что изменилось',r.whatChanged)}${part('Память',r.memory)}${part('Личный барьер',r.barrier)}${part('Возможный следующий шаг',r.next)}${r.timeline?part('Хронология','Знакомы: '+(r.timeline.known||'не указано')+' · Вместе: '+(r.timeline.together||'не указано')):''}${r.attachmentProfile&&Object.values(r.attachmentProfile).some(Boolean)?`<details class="ls-fold" data-ls-fold="attachment"${innerOpened.has(n.id+':attachment')?' open':''}><summary>Индивидуальный характер связи</summary>${part('Как формируется привязанность',r.attachmentProfile.bondStyle)}${part('Что действительно сближает',r.attachmentProfile.earnsCloseness)}${part('Как проявляет заботу',r.attachmentProfile.showsCare)}${part('Что заставляет отдаляться',r.attachmentProfile.pullsAway)}</details>`:''}${r.emotionTags?.length?`<div class="ls-chips">${r.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div>`:''}${r.secretThought?`<details class="ls-fold" data-ls-fold="thought"${innerOpened.has(n.id+':thought')?' open':''}><summary>${ico('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(r.secretThought)}</div></details>`:''}</details>${heartMemoryHTML(r,{group:true,npc:n,open:innerOpened.has(n.id+':memory')})}`:'<div class="ls-hint">Эмоции пока не оценены.</div>'}
       <div class="ls-actions"><button type="button" class="menu_button" data-ls-act="hero-open" data-nid="${escHtml(n.id)}">${ico('fa-sliders')} Параметры</button></div></div></details>`;
     }).join(''):'<div class="ls-hint">Пока нет персонажей</div>'}
     <button class="menu_button ls-hero-manage" type="button" data-ls-act="heroes-manage">${ico('fa-user-gear')} Управление персонажами</button></section>`;
@@ -620,11 +639,13 @@ export function bindAutoView() {
     chatLoveData()._autoStartNote = e.target.value.slice(0, 400); saveSettingsDebounced(); updatePromptInjection();
   });
   document.addEventListener('change', e => {
+    if(livingChange(e.target))return;
     if(storyCoreChange(e.target,autoviewSync))return;
     if(e.target?.id==='ls-history-score-opt'){captureHistoryInput(e.target);return;}
     if (changeRelationshipSelection(e.target)) return;
     if(e.target?.classList?.contains('ls-hero-select')){if(!isGroupDiaryBusy())heroSelected=selectDiaryHeroes(heroSelected,groupDiaryTargets().map(n=>n.id),{id:e.target.value,checked:e.target.checked});updateHeroSelection();return;}
     const id = e.target?.id;
+    const livingToggle={'ls-heart-signals':'heartSignals','ls-heart-desires':'heartDesires','ls-heart-desires-hidden':'heartDesiresHidden'}[id];if(livingToggle){cfg()[livingToggle]=e.target.checked;saveSettingsDebounced();updatePromptInjection();autoviewSync();return;}
     if(id==='ls-group-auto-interval'){if(!isGroupDiaryBusy()){configureGroupAuto(chatLoveData(),chatArr(),{interval:e.target.value});saveSettingsDebounced();renderOverviewHeroes();}return;}
     if(id==='ls-auto-interval'){ cfg().autoReviewInterval=reviewInterval(e.target.value); saveSettingsDebounced(); autoviewSync(); return; }
     if (id === 'ls-auto-prefill' || id === 'ls-auto-figspaces' || id === 'ls-auto-nothink') { cfg()[id === 'ls-auto-prefill' ? 'autoPrefill' : id === 'ls-auto-nothink' ? 'autoNoThink' : 'autoFigureSpaces'] = e.target.checked; saveSettingsDebounced(); return; }

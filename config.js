@@ -1,3 +1,4 @@
+import { livingSnapshot, restoreLiving, LIVING_RUNTIME } from './living-bonds.js';
 import { saveSettingsDebounced, chat_metadata } from '../../../../script.js';
 import { extension_settings }    from '../../../extensions.js';
 import { tr }                    from './i18n.js';
@@ -142,7 +143,7 @@ export function ensureLDFields(d) {
 // (порог→done, id→healed, id→счёт NPC). Пользовательские данные — тексты событий,
 // имена/описания/аватары NPC, сами шрамы — не копируются: иначе откат свайпа
 // отменял бы правки, сделанные человеком уже после поста.
-export const SNAP_SCALARS = ['score','_autoBigCD','relationType'];
+export const SNAP_SCALARS = ['score','_autoBigCD','relationType',...LIVING_RUNTIME];
 
 // Глубина истории снимков на чат (на сколько сообщений можно откатиться).
 export const SNAP_CAP = 20;
@@ -175,7 +176,7 @@ export function takeMsgSnapshot(d, c) {
   for (const k of SNAP_SCALARS) snap[k] = structuredClone(d[k] ?? null);
   // История счёта: записи всегда добавляются в начало, поэтому хватает её длины.
   snap.logLen     = (d.scoreLog   || []).length;
-  snap.groupNpcs  = (d.groupNpcs  || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0 }));
+  snap.groupNpcs  = (d.groupNpcs  || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0,...livingSnapshot(n) }));
   return snap;
 }
 
@@ -203,7 +204,7 @@ export function restoreMsgSnapshot(d, c, snap) {
       const was = new Map(snap.groupNpcs.map(n => [n.id, n]));
       (d.groupNpcs || []).forEach(n => {
         const w = was.get(n.id);
-        if (w) { n.score = w.score; n.relationType = w.relationType; if('_autoBigCD'in w)n._autoBigCD=w._autoBigCD; }
+        if (w) { n.score = w.score; n.relationType = w.relationType; if('_autoBigCD'in w)n._autoBigCD=w._autoBigCD; restoreLiving(n,w); }
       });
     }
   }
@@ -239,7 +240,7 @@ export function reanchorSnapshots(d, patch = {}) {
     if (patch.set) Object.assign(s, patch.set);
     // Панель NPC — целиком ручная зона: после правки текущее состояние и есть база.
     if (patch.npcsFromCurrent && Array.isArray(s.groupNpcs) && !_isFullNpcs(s.groupNpcs))
-      s.groupNpcs = (d.groupNpcs || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0 }));
+      s.groupNpcs = (d.groupNpcs || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0,...livingSnapshot(n) }));
   }
 }
 

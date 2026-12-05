@@ -3,8 +3,8 @@
 // модели при каждой генерации — на длинном чате это тысячи токенов мусора.
 // Последние N постов оставляем с тегами как образец, чтобы модель не разучилась их писать.
 
-export const LS_TAG_RE = /<!--\s*\[(?:LOVE_SCORE|RELATION_TYPE|MILESTONE|SCAR|HC_BREAKTHROUGH|NPC_SCORE|NPC_TYPE):[^\]]*\]\s*-->/gi;
-const HAS_TAG = /<!--\s*\[(?:LOVE_SCORE|RELATION_TYPE|MILESTONE|SCAR|HC_BREAKTHROUGH|NPC_SCORE|NPC_TYPE):/i;
+export const LS_TAG_RE = /<!--\s*\[(?:LOVE_SCORE|LS|B|NB|NS|RELATION_TYPE|MILESTONE|SCAR|HC_BREAKTHROUGH|NPC_SCORE|NPC_TYPE):[^\]]*\]\s*-->/gi;
+const HAS_TAG = /<!--\s*\[(?:LOVE_SCORE|LS|B|NB|NS|RELATION_TYPE|MILESTONE|SCAR|HC_BREAKTHROUGH|NPC_SCORE|NPC_TYPE):/i;
 const OOC_MARK = '[OOC: LOVE SCORE]';
 
 function stripStr(s) {
@@ -49,7 +49,7 @@ export function stripOldTagsFromPrompt(prompt, keepN, protect) {
   const all = [];
   for (const m of prompt.matchAll(LS_TAG_RE)) {
     if (m.index >= ps && m.index < pe) continue;
-    all.push({ start: m.index, end: m.index + m[0].length, score: /^<!--\s*\[LOVE_SCORE:/i.test(m[0]) });
+    all.push({ start: m.index, end: m.index + m[0].length, score: /^<!--\s*\[(?:LOVE_SCORE|LS|B):/i.test(m[0]) });
   }
   const scoreIdx = all.filter(t => t.score).map(t => t.start);
   if (scoreIdx.length <= keep) return prompt;

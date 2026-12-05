@@ -1,3 +1,4 @@
+import { livingCue, signalCue, SIGNAL_RULE, isPulse } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster, roundScore, addToLog, reanchorSnapshots } from './config.js';
 import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
@@ -96,7 +97,7 @@ export function buildAutoPrompt(d,initiative='',{forceTags=false}={}){
  // A swipe must exclude the rejected alternative; the generation hook sets this flag.
  const chat=SillyTavern.getContext().chat||[],before=promptBefore??chat.length;
  const last=relationshipState(d,chat,before).record;
- return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d,last),initiative].filter(Boolean).join('\n')},(forceTags||autoTagScoring())?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
+ return autoPrompt(d.score,d.maxScore,(last?.memory||d._autoStartNote||''),cfg().autoSlowBurnPace,d._autoProfile?.text||'',{...managedHeartState(d,chat.slice(0,before),last,'solo',{forPrompt:true}),relationshipCue:[relationshipCue(d,last),livingCue(d,last,{desires:cfg().heartDesires!==false}),cfg().heartSignals!==false?signalCue(d,last)+'\n'+SIGNAL_RULE:'',initiative].filter(Boolean).join('\n')},(forceTags||autoTagScoring())?tagRules(d.score,d.maxScore,cfg().autoSlowBurnPace):'');
 }
 let promptBefore=null;
 export function prepareAutoPromptContext(type,_opts,dryRun){
@@ -215,7 +216,7 @@ export async function reviewAutoMessage(msg,baseScore,{force=false,scoreMode,sco
   const inferredRelationship=inferRelationship(result.relationship,[...payload.history.map(m=>m.text),payload.reply])||priorState?.inferredRelationship;
   const score=Math.round(Math.max(-100,Math.min(d.maxScore,baseScore+result.delta))*10)/10;
   msg.extra.lsAutoReviews||={};msg.extra.lsAutoReviews[swipe]={version:3,text:original,memory:result.memory,scoreMode:mode,scorePace:pace,contextKey:branchKey(chat,idx),
-   delta:Math.round((score-baseScore)*10)/10,reason:result.reason,breakthrough:result.breakthrough,evidence:result.evidence,
+   delta:isPulse(d)?result.delta:Math.round((score-baseScore)*10)/10,reason:result.reason,breakthrough:result.breakthrough,evidence:result.evidence,
    heartMemories:mergeHeartMemories(relationshipState(d,chat,idx).record,result.heartMemories,[...payload.history,{index:payload.replyIndex,text:payload.reply}],{enabled:payload.heartMemoryEnabled&&heartMemoryEnabled(d)}),
    inferredRelationship,meters:result.meters,tension:result.tension,emotionTags:result.emotionTags,whatChanged:result.whatChanged,secretThought:result.secretThought,next:result.next,summary:result.summary,allowed:result.allowed,barrier:result.barrier,ms};
   delete msg.extra.lsAutoAttempt;
@@ -354,7 +355,7 @@ export async function reviewGroupDiary(ids,{automatic=false,after=0,settings=nul
   const sample=historySample(chat.slice(offset),14000,automatic?108:70);
   const payload={characters:targets.map(n=>{
     const card=n.avatar?ctx.characters?.find(ch=>ch.avatar===n.avatar):null;
-    return {id:String(n.id),name:n.name,nameEn:n.nameEn,avatar:n.avatar||null,relation:n.relationType,description:(card?buildCharacterCardText(card):n.description||'').slice(0,1200),previous:previous.has(n.id)?{...previous.get(n.id),heartMemories:heartMemoryEnabled(d)?heartMemoryDigest(managedHeartState(d,chat,previous.get(n.id),heartMemoryScope(n)),8):undefined}:null};
+    return {id:String(n.id),name:n.name,nameEn:n.nameEn,avatar:n.avatar||null,relation:n.relationType,relationship:relationshipGuidance(n,previous.get(n.id)),context:livingCue(n,previous.get(n.id),{group:true}),description:(card?buildCharacterCardText(card):n.description||'').slice(0,1200),previous:previous.has(n.id)?{...previous.get(n.id),heartMemories:heartMemoryEnabled(d)?heartMemoryDigest(managedHeartState(d,chat,previous.get(n.id),heartMemoryScope(n)),8):undefined}:null};
   }),messages:sample.messages.map(m=>({...m,index:m.index+offset,speaker:chat[m.index+offset-1]?.name||'',avatar:chat[m.index+offset-1]?.original_avatar||null})),coverage:sample.coverage,newEvidenceAfter:automatic?after:null,heartMemoryEnabled:heartMemoryEnabled(d)};
   groupDiaryPending.add(d);
   try{

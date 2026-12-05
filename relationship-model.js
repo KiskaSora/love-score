@@ -29,6 +29,9 @@ export const RELATION_STATES = {
   admiration:{label:'Восхищение',guide:'Admires particular qualities; admiration can exist in friendship, rivalry or a professional bond.'},
   safety:{label:'Чувство безопасности',guide:'Can relax and show less defensiveness nearby; trust and physical willingness remain independent.'},
 };
+const BEHAVIOR={neutral:'Distance or curiosity proportional to familiarity.',romance:'Character-specific affection, vulnerability and mutual care; conflict need not erase love.',friendship:'Camaraderie, loyalty and shared interests; no automatic flirtation.',family:'Familial belonging, care and responsibility; never romanticize.',platonic:'Nonsexual emotional or intellectual intimacy.',rival:'Challenge, pride, competition and earned recognition; not flirting.',obsession:'Portray established fixation, possessiveness, jealousy or fear of loss through individual personality; not generic tender romance. Never invent escalation or reciprocity.',hostile:'Established aversion, resistance, coldness or conflict rooted in actual motives; no automatic tenderness or enemies-to-lovers.',feud:'Preserve the concrete grievance, competing loyalties and consequences; reconciliation must be earned.',alliance:'Cooperate for the actual objective; warmth is not assumed.',mentorship:'Teaching, responsibility and recognition within established roles.',business:'Negotiation, professional limits and practical priorities.',unrequited:'Asymmetric feeling; never invent reciprocation.',former:'Shared history and current distance; no automatic reunion.'};
+export const behaviorDNA=type=>BEHAVIOR[type]||'Follow custom bond and established character.';
+const BOND_TRUTH='Judge actual behavior, not labels or score. Control, aggression, jealousy and fixation are not proof of love; hostility and care can coexist. Respect distinct feelings, motives, knowledge and boundaries.';
 const BASE_GUIDES={
  neutral:'Let the card and history define the connection; do not presume romance.',
  romance:'Romantic connection; preserve established reciprocity and limits. Choosing this category does not invent a confession or consent.',
@@ -66,7 +69,7 @@ export function effectiveRelationship(d,record){
  if(d.relationshipContext?.locked||!record?.inferredRelationship)return relationshipSpec(d);
  return normalizeRelationship(record.inferredRelationship);
 }
-export const RELATION_INFERENCE_GUIDE='\nOptional "relationship": {"type":"one ID from '+Object.keys(TYPE_LABELS).filter(k=>k!=='custom').join('|')+'","states":["up to 2 IDs from '+Object.keys(RELATION_STATES).join('|')+'"],"evidence":"exact 12–160 character quote from supplied story supporting the current bond"}. Classify the actual established relationship, not desired future romance or a score. A unilateral feeling does not establish mutual romance; preserve family/friendship and existing partners. Omit if uncertain or if no new evidence warrants a change. Never invent a quote.';
+export const RELATION_INFERENCE_GUIDE='\nOptional "relationship": {"type":"one ID from '+Object.keys(TYPE_LABELS).filter(k=>k!=='custom').join('|')+'","states":["up to 2 IDs from '+Object.keys(RELATION_STATES).join('|')+'"],"evidence":"exact 12–160 character quote from supplied story supporting the current bond"}. Classify the actual established relationship, not desired future romance or a score. Sustained coercion or fixation is not mutual romance; a single conflict does not establish hatred. A unilateral feeling does not establish mutual romance; preserve family/friendship and existing partners. Omit if uncertain or if no new evidence warrants a change. Never invent a quote.';
 
 export function relationshipSpec(d){return normalizeRelationship({type:d.relationType,customType:d.relationshipContext?.customType,states:d.relationshipContext?.states});}
 export function validateRelationship(value){
@@ -88,10 +91,10 @@ export function initialColdStart(){return false;}
 export function relationshipGuidance(d,record){
  const spec=effectiveRelationship(d,record),guide=BASE_GUIDES[spec.type]||EXTRA_RELATION_TYPES[spec.type]?.genGuide||'';
  const states=spec.states.map(s=>s.id==='custom'?s.name+': '+s.description:RELATION_STATES[s.id].label+': '+RELATION_STATES[s.id].guide).join('; ');
- return `Bond: ${relationshipLabel(spec)}. ${spec.type==='custom'?spec.customType.description:guide}\nStates: ${states||'not specified; infer from history'}.\nScore increases ALWAYS mean improved regard/reduced antagonism, never deeper hatred or fixation. Negative depth: ${negativeBand(d.score,initialColdStart(d))||'not set'}; a number does not choose fear, hatred or actions. Card/history and current closeness remain authoritative.`;
+ return `Bond: ${relationshipLabel(spec)}. ${spec.type==='custom'?spec.customType.description:guide} ${behaviorDNA(spec.type)} ${BOND_TRUTH}\nStates: ${states||'not specified; infer from history'}.\nScore increases ALWAYS mean improved regard/reduced antagonism, never deeper hatred or fixation. Negative depth: ${negativeBand(d.score,initialColdStart(d))||'not set'}; a number does not choose fear, hatred or actions. Card/history and current closeness remain authoritative.`;
 }
 export function relationshipCue(d,record){
  const spec=effectiveRelationship(d,record),guide=spec.type==='custom'?spec.customType.description:BASE_GUIDES[spec.type]||EXTRA_RELATION_TYPES[spec.type]?.genGuide||'';
  const states=spec.states.map(s=>stateLabel(s)+': '+(s.id==='custom'?s.description:RELATION_STATES[s.id].guide).slice(0,100)).join('; ');
- return `Bond: ${relationshipLabel(spec)}; ${guide.slice(0,200)}\nStates: ${states||'infer from history'}. ${negativeBand(d.score,initialColdStart(d))?'Conflict depth: '+negativeBand(d.score,initialColdStart(d))+'.':''}`;
+ return `Bond: ${relationshipLabel(spec)}; ${guide.slice(0,200)} ${behaviorDNA(spec.type)} ${BOND_TRUTH}\nStates: ${states||'infer from history'}. ${negativeBand(d.score,initialColdStart(d))?'Conflict depth: '+negativeBand(d.score,initialColdStart(d))+'.':''}`;
 }
