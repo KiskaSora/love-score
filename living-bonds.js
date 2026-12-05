@@ -55,4 +55,6 @@ export function inferAgreement(value,sources=[]){
 }
 export function effectiveAgreement(d,record){const m=d._bondAgreement||{},a=record?.inferredAgreement||{};return {...a,...Object.fromEntries(Object.entries(m).filter(([k,v])=>v!==''&&v!=='auto'&&v!=='story'))};}
 
-export function pulseData(d){const value=clamp(Number(d._livingPulse)||0,-50,50);return {value,position:value+50,label:weather(d),display:pulseText(d),color:value< -5?'blue':value>5?'rose':'sage',history:(Array.isArray(d._livingHistory)?d._livingHistory:[]).filter(x=>Number.isFinite(x?.value)).slice(-24)};}
+export function pulseData(d){const value=clamp(Number(d._livingPulse)||0,-50,50);return {value,position:value+50,label:weather(d),display:pulseText(d),heartDisplay:pulseHeartText(d),color:value< -5?'blue':value>5?'rose':'sage',history:(Array.isArray(d._livingHistory)?d._livingHistory:[]).filter(x=>Number.isFinite(x?.value)).slice(-24)};}
+
+export const pulseHeartText=d=>Number(d._livingPulse||0)===0?'∞':pulseText(d);

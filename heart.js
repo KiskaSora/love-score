@@ -1,4 +1,4 @@
-import { isPulse, pulseText, pulseData } from './living-bonds.js';
+import { isPulse, pulseText, pulseData, pulseHeartText } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend, getNativeGroup, getChat, getChatId, findNativeNpc } from './config.js';
 import { tr as i18nTr } from './i18n.js';
@@ -250,7 +250,7 @@ export function _renderWidgetContent(w) {
     w.innerHTML = buildHeartSVG(d.score, d.maxScore, d.relationType || 'neutral');
     updateWidgetGlow(d.relationType || 'neutral', d.score < 0,d);
   }
-  if(isPulse(d)){const num=w.querySelector('#ls-score-main,.ls-heart-num');if(num)num.textContent=pulseText(d);const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='пульс';}
+  if(isPulse(d)){const num=w.querySelector('#ls-score-main,.ls-heart-num');if(num)num.textContent=pulseHeartText(d);const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='';}
   if(view.label){
     const label=document.createElement('span');label.className='ls-widget-character';label.textContent=view.label;w.appendChild(label);
     w.setAttribute('aria-label',view.empty?'Группа: пока нет данных':view.label+' '+(isPulse(d)?'пульс '+pulseText(d):fmtScore(d.score)+' / '+d.maxScore));
