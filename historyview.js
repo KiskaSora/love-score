@@ -1,7 +1,8 @@
+import { signalView, isPulse } from './living-bonds.js';
 // History onboarding and relationship overview. Uses the existing Love Score
 // classes and colors; no styles or layout assets are replaced.
 import { saveSettingsDebounced } from '../../../../script.js';
-import { chatLoveData, getChatId, escHtml, toast } from './config.js';
+import { chatLoveData, getChatId, escHtml, toast, cfg } from './config.js';
 import { relationshipState, characterReply, METER_KEYS, EMOTION_METERS, diaryFields, heartMemories, managedHeartState, heartMemoryEnabled, heartMemoryScope, historySuggestedScore } from './slowburn-core.js';
 import { createHistoryDraft, previewHistoryImport, applyHistoryImport, getAutoReviewStatus } from './slowburn-observer.js';
 
@@ -58,7 +59,7 @@ export function heartMemoryHTML(record,{group=false,open=false,readonly=false,np
 }
 
 export function relationshipOverviewHTML(){
- const {record:r,invalidBaseline}=relationshipState(chatLoveData(),chat()),s=getAutoReviewStatus();
+ const d=chatLoveData(),{record,invalidBaseline}=relationshipState(d,chat()),r=cfg().heartSignals!==false?signalView(d,record):record,s=getAutoReviewStatus();
  const meter=(k,label,color)=>{
    const raw=r?.meters?.[k],v=typeof raw==='number'&&Number.isFinite(raw)?Math.max(0,Math.min(10,raw)):null;
    return `<div class="ls-dossier-meter" style="--ls-meter-color:var(--ls-${color})"><div class="ls-meter-caption"><span>${label}</span><b>${v===null?'—':Math.round(v*10)+'%'}</b></div><div class="ls-meter-track"${v===null?' aria-label="Нет оценки"':` role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v*10)}"`}><span style="width:${v===null?0:v*10}%"></span></div></div>`;
@@ -66,7 +67,7 @@ export function relationshipOverviewHTML(){
  const detail=(label,value)=>value?`<div class="ls-diary-part"><small>${label}</small><div class="ls-pre">${escHtml(value)}</div></div>`:'';
  const diary=diaryFields(r);
  return `<section class="ls-dossier ls-diary"><div class="ls-dossier-heading"><span class="ls-dossier-icon">${icon('fa-heart')}</span><h3>Отношения</h3></div>
- <div class="ls-dossier-meters">${meter('liking','Симпатия','rose')}${meter('trust','Доверие','blue')}${meter('attraction','Притяжение','sand')}${meter('attachment','Привязанность','sage')}</div>
+ <div class="ls-dossier-meters">${meter('liking','Симпатия','rose')}${meter('hurt','Обида','blue')}${meter('attraction','Притяжение','sand')}${meter('attachment','Привязанность','sage')}</div>
  ${!r?.meters||!Object.values(r.meters).some(v=>typeof v==='number'&&Number.isFinite(v))?'<div class="ls-hint">Шкалы появятся после анализа.</div>':''}
  ${detail('Между вами сейчас',r?.summary||r?.memory?.split('\n')[0].slice(0,240)||(invalidBaseline?'История изменилась. Обнови её.':'Отношения пока не оценены.'))}
  <details class="ls-fold ls-diary-details" id="ls-overview-emotions"><summary>Подробнее об отношениях</summary>
@@ -74,8 +75,8 @@ export function relationshipOverviewHTML(){
  ${detail('Что изменилось',diary.whatChanged)}
  ${diary.emotionTags?.length?`<div class="ls-diary-part"><small>Эмоциональная память</small><div class="ls-chips">${diary.emotionTags.map(t=>`<span class="ls-chip">${escHtml(t)}</span>`).join('')}</div></div>`:''}
  ${diary.secretThought?`<details class="ls-fold ls-secret-thought" id="ls-overview-thought"><summary>${icon('fa-eye')} Раскрыть тайную мысль</summary><div class="ls-hint">Возможная интерпретация AI</div><div class="ls-pre">${escHtml(diary.secretThought)}</div></details>`:''}
- ${r?.next?`<div class="ls-dossier-next"><small>${icon('fa-seedling')} Возможный следующий шаг</small><div>${escHtml(r.next)}</div></div>`:''}
- <div class="ls-dossier-meters ls-extra-meters">${meter('feelings','Чувства','rose')}${meter('readiness','Готовность к близости','sage')}${meter('hurt','Нерешённая обида','muted')}</div>
+ ${r?.next&&!(isPulse(d)&&cfg().heartDesires!==false&&cfg().heartDesiresHidden!==false)?`<div class="ls-dossier-next"><small>${icon('fa-seedling')} Возможный следующий шаг</small><div>${escHtml(r.next)}</div></div>`:''}
+ <div class="ls-dossier-meters ls-extra-meters">${meter('feelings','Чувства','rose')}${meter('readiness','Готовность к близости','sage')}${meter('trust','Доверие','blue')}</div>
  <details class="ls-fold" id="ls-overview-boundaries"><summary>Границы и память</summary>${detail('Установленная близость',r?.allowed||'Определяется прожитой историей.')}${detail('Личный барьер',r?.barrier||'Границы из карточки персонажа.')}${detail('Память',r?.memory)}<div class="ls-hint">Очки не определяют готовность к близости.</div></details></details>
  ${heartMemoryHTML(r)}
  <div class="ls-dossier-footer">${icon('fa-clock')} <span>До пересмотра: ${s.remaining} ответов</span></div></section>`;

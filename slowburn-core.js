@@ -1,3 +1,5 @@
+import { inferRelationship } from './relationship-model.js';
+import { npcTagMatches } from './living-bonds.js';
 // Pure policy and validation, shared by the runtime and offline tests.
 export const AUTO_POLICY = `You observe relationship development in fictional roleplay and guide future behavior.
 Infer the character's motives, defenses and relationship from their card and established history.
@@ -372,6 +374,7 @@ export function parseGroupDiary(raw,targets,previous=new Map(),step=.6,sources=[
       emotionTags:diary.emotionTags??prev.emotionTags,
       whatChanged:diary.whatChanged,secretThought:diary.secretThought,
       attachmentProfile:attachmentProfile(item.attachmentProfile,prev.attachmentProfile),timeline:prev.timeline,
+      inferredRelationship:inferRelationship(item.relationship,sources.map(x=>x.text))||prev.inferredRelationship,
       heartMemories:mergeHeartMemories(prev,item.heartMemories,sources,options)};
     results.push({identity:groupDiaryIdentity(n),state});seen.add(id);
   }
@@ -439,7 +442,7 @@ export const meterStep = (pace = 'slow', interval = 15) =>
   Math.round(Math.min(pace==='free'?8:pace==='fast'?5:2, Math.max(0.2, (pace === 'very_slow' ? 0.3 : pace === 'free' ? 7 : pace === 'fast' ? 4 : pace === 'balanced' ? 1 : 0.6) * reviewInterval(interval) / 15)) * 100) / 100;
 export const stepScoreCap = (pace = 'slow', interval = 15, maxScore = 100, breakthrough = false) =>
   Math.round(meterStep(pace, interval) * (breakthrough ? 2 : 1) / 10 * Math.max(1, Number(maxScore) || 100) * 10) / 10;
-export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', interval = 15, maxScore = 100, breakthrough = false } = {}) {
+export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', interval = 15, maxScore = 100, breakthrough = false, axis='meters' } = {}) {
   const step = meterStep(pace, interval) * (breakthrough ? 2 : 1), max = Math.max(1, Number(maxScore) || 100);
   const cap = Math.round(step / 10 * max * 10) / 10, r1 = v => Math.round(v * 10) / 10;
   const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -456,7 +459,7 @@ export function scoreStep({ prev = {}, next, modelDelta = 0, pace = 'slow', inte
   }
   let delta;
   const fromMeters = w > 0;
-  if (fromMeters) {
+  if (fromMeters&&axis!=='direct') {
     delta = r1(sum / w / 10 * max);
     if (md < 0) delta = Math.min(delta, r1(clampTo(md, -cap, 0))); // откат/ссора, которой нет в шкалах
   } else delta = r1(clampTo(md, -cap, cap)); // нет прошлых шкал для сравнения — осторожный запасной путь
@@ -704,12 +707,11 @@ export function runDiagnosticChecks(){
 export function npcScoreUpdates(text,npcs,pace){
  const clean=String(text||'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
  const list=(Array.isArray(npcs)?npcs:[]).filter(n=>n&&n.id!=null),updates=new Map();
- for(const m of clean.matchAll(/<!--\s*\[(?:NPC_SCORE|NS):([^\]:]+):\s*([+-]\d+(?:[.,]\d+)?|0)\s*(?::([^\]]*))?\]\s*-->/gi)){
-  const key=m[1].trim(),byId=list.filter(n=>String(n.id)===key);
-  const matches=byId.length?byId:list.filter(n=>[n.name,n.nameEn].some(v=>typeof v==='string'&&v.trim().toLowerCase()===key.toLowerCase()));
+ for(const m of clean.matchAll(/<!--\s*\[(NPC_SCORE|NS):([^\]:]+):\s*([+-]\d+(?:[.,]\d+)?|0)\s*(?::([^\]]*))?\]\s*-->/gi)){
+  const matches=npcTagMatches(list,m[2].trim(),m[1].toUpperCase()==='NS');
   if(matches.length!==1)continue;
-  const n=matches[0],v=m[2].replace(',','.');
-  const result=tagStep({text:'<!-- [LOVE_SCORE:'+v+(m[3]?':'+m[3]:'')+'] -->',score:n.score,pace,maxScore:n.maxScore,bigCD:n._autoBigCD});
+  const n=matches[0],v=m[3].replace(',','.');
+  const result=tagStep({text:'<!-- [LOVE_SCORE:'+v+(m[4]?':'+m[4]:'')+'] -->',score:n.score,pace,maxScore:n.maxScore,bigCD:n._autoBigCD});
   updates.set(n.id,{id:n.id,delta:result.delta,score:Math.round(Math.max(-100,Math.min(n.maxScore,n.score+result.delta))*10)/10,bigCD:result.bigCD,reason:result.reason});
  }
  return [...updates.values()];

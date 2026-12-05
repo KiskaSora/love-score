@@ -35,3 +35,10 @@ export function livingCue(d,record,{desires=true,group=false}={}){let s='';if(is
 export const LIVING_RUNTIME=['_bondSignals','_livingPulse','_livingReached'];
 export function livingSnapshot(n){return Object.fromEntries(LIVING_RUNTIME.map(k=>[k,structuredClone(n[k]??null)]));}
 export function restoreLiving(n,s){for(const k of LIVING_RUNTIME)if(k in s)n[k]=structuredClone(s[k]);}
+
+export function ensureAliases(d){const list=d.groupNpcs||[],used=new Set();let high=Math.max(0,Number(d._lsAliasHigh)||0,...list.map(n=>Number(n._lsAlias)||0));for(const n of list){let a=Number(n._lsAlias);if(!Number.isSafeInteger(a)||a<1||used.has(a))a=++high;n._lsAlias=a;used.add(a);}d._lsAliasHigh=high;}
+export function shortId(n){return String(n._lsAlias||n.id);}
+export function npcTagMatches(list,id,compact=true){const a=compact?list.filter(n=>String(n._lsAlias||'')===id):[];if(a.length)return a;const b=list.filter(n=>String(n.id)===id);return b.length?b:list.filter(n=>[n.name,n.nameEn].some(v=>typeof v==='string'&&v.trim().toLowerCase()===id.toLowerCase()));}
+export function reconcileSignals(d,record){if(!record?.meters||record.local)return;const m={...d._bondSignals};for(const k of SIGNAL_KEYS)if(Number.isFinite(record.meters[k]))m[k]=Math.round(clamp(record.meters[k],0,10)*10);if(Object.keys(m).length)d._bondSignals=m;}
+export function scoreAxis(d,type){return isPulse(d)||!['romance','neutral'].includes(type)?'direct':'meters';}
+export function progressLabel(type,score,max){if(score<0)return 'Конфликт';if(score===0)return 'Нейтральное состояние';if(['hostile','feud','rival','obsession'].includes(type))return score>=max?'Устойчивое взаимодействие':score/max>=.5?'Улучшение связи':'Напряжённая динамика';return '';}

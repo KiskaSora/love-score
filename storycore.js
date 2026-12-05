@@ -1,3 +1,4 @@
+import { isPulse, pulseText, weather, progressLabel } from './living-bonds.js';
 // Story Heart: explicit, preview-first manual analysis. No polling or extra background requests.
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getChatId, getNativeGroup, escHtml, toast, fmtScore } from './config.js';
@@ -60,14 +61,14 @@ function storyVisual(d,c,isGroup,targets,selectedIds,record,known){
  if(!subject)return {outline:colors.muted,fill:colors.muted,score:0,max:100,shared:true,label:chosen.length?'Группа · '+chosen.length+' героев':'Выбери персонажа',stage:''};
  const spec=effectiveRelationship(subject,isGroup?known?.get(subject.id):record);
  const score=Number.isFinite(Number(subject.score))?Number(subject.score):0,max=Math.max(1,Number(subject.maxScore)||100);
- return {...storyHeartColors(score,max,spec.type,c.appearancePalette),score,max,shared:false,label:(isGroup?String(subject.name||'')+' · ':'')+relationshipLabel(spec),stage:autoStage(score,max).label};
+ return {...storyHeartColors(score,max,spec.type,c.appearancePalette),score,max,shared:false,label:(isGroup?String(subject.name||'')+' · ':'')+relationshipLabel(spec),display:isPulse(subject)?pulseText(subject):fmtScore(score),caption:isPulse(subject)?'пульс':'/'+max,stage:isPulse(subject)?weather(subject):progressLabel(spec.type,score,max)||autoStage(score,max).label};
 }
 function storyArt(style,v){
  const score=v.shared?0:v.score,max=v.max;
- if(isBoutique(style))return boutiqueSVG(style,score,max,v.fill,{id:'story-core',outline:v.outline,water:false,display:fmtScore(score),caption:'/'+max,showScore:!v.shared});
+ if(isBoutique(style))return boutiqueSVG(style,score,max,v.fill,{id:'story-core',outline:v.outline,water:false,display:v.display??fmtScore(score),caption:v.caption||'/'+max,showScore:!v.shared});
  const path='M60 108C44 94 9 70 9 36C9 10 42 3 60 27C78 3 111 10 111 36C111 70 76 94 60 108Z';
  const ratio=Math.max(0,Math.min(1,Math.abs(score)/(score<0?100:max))),y=108-ratio*96,flip=score<0?' transform="rotate(180 60 60)"':'';
- return '<svg class="'+(style==='blur'?'ls-story-blur':'ls-story-standard')+'" viewBox="0 0 120 120" aria-hidden="true"><defs><clipPath id="ls-story-shape"><path d="'+path+'"/></clipPath><linearGradient id="ls-story-fill" x2="0" y2="1"><stop stop-color="'+v.fill+'"/><stop offset="1" stop-color="'+v.fill+'" stop-opacity=".65"/></linearGradient></defs><g'+flip+'><path d="'+path+'" fill="'+v.outline+'" fill-opacity=".09"/><g clip-path="url(#ls-story-shape)">'+(ratio>0?'<path d="M0 '+y+' Q30 '+(y-5)+' 60 '+y+' T120 '+y+' V120H0Z" fill="url(#ls-story-fill)"/>':'')+'</g><path d="'+path+'" fill="none" stroke="'+v.outline+'" stroke-width="2.7"/></g>'+(v.shared?'':'<text x="60" y="58" text-anchor="middle" font-size="24" font-weight="700" fill="#fff" stroke="#342a35" stroke-width="2.5" paint-order="stroke">'+escHtml(fmtScore(score))+'</text><text x="60" y="73" text-anchor="middle" font-size="12" fill="#fff" stroke="#342a35" stroke-width="1.8" paint-order="stroke">/'+max+'</text>')+'</svg>';
+ return '<svg class="'+(style==='blur'?'ls-story-blur':'ls-story-standard')+'" viewBox="0 0 120 120" aria-hidden="true"><defs><clipPath id="ls-story-shape"><path d="'+path+'"/></clipPath><linearGradient id="ls-story-fill" x2="0" y2="1"><stop stop-color="'+v.fill+'"/><stop offset="1" stop-color="'+v.fill+'" stop-opacity=".65"/></linearGradient></defs><g'+flip+'><path d="'+path+'" fill="'+v.outline+'" fill-opacity=".09"/><g clip-path="url(#ls-story-shape)">'+(ratio>0?'<path d="M0 '+y+' Q30 '+(y-5)+' 60 '+y+' T120 '+y+' V120H0Z" fill="url(#ls-story-fill)"/>':'')+'</g><path d="'+path+'" fill="none" stroke="'+v.outline+'" stroke-width="2.7"/></g>'+(v.shared?'':'<text x="60" y="58" text-anchor="middle" font-size="24" font-weight="700" fill="#fff" stroke="#342a35" stroke-width="2.5" paint-order="stroke">'+escHtml(v.display??fmtScore(score))+'</text><text x="60" y="73" text-anchor="middle" font-size="12" fill="#fff" stroke="#342a35" stroke-width="1.8" paint-order="stroke">'+escHtml(v.caption||'/'+max)+'</text>')+'</svg>';
 }
 export function renderStoryCore(){
  sync();const host=document.getElementById('ls-story-core');if(!host)return;

@@ -1,3 +1,4 @@
+import { isPulse, pulseText } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, escHtml, toast, addToLog, roundScore, fmtScore, getScoreHistory, reanchorSnapshots, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance, heartColor, heartStroke, HEART_P, renderBoutique, playWidgetFx } from './heart.js';
@@ -769,8 +770,8 @@ export function renderHeaderDash() {
     if(img&&url){if(img.getAttribute('src')!==url){img.style.display='';img.src=url;}img.alt=char?.name||'';}
     if(!url&&img)img.removeAttribute('src');
   }
-  const num = document.getElementById('ls-dash-num'); if (num) num.textContent = fmtScore(d.score);
-  const den = document.getElementById('ls-dash-den'); if (den) den.textContent = '/'+d.maxScore;
+  const num = document.getElementById('ls-dash-num'); if (num) num.textContent = isPulse(d)?pulseText(d):fmtScore(d.score);
+  const den = document.getElementById('ls-dash-den'); if (den) den.textContent = isPulse(d)?'пульс':'/'+d.maxScore;
   const heart = document.getElementById('ls-dash-heart');
   if (heart) heart.style.setProperty('--ls-dash-col',paletteHeartColor(d.score,d.maxScore,d.relationType)|| (d.score<0?'#4ec900':rt.color));
   const chip = document.getElementById('ls-dash-chip');

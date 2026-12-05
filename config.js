@@ -1,4 +1,4 @@
-import { livingSnapshot, restoreLiving, LIVING_RUNTIME } from './living-bonds.js';
+import { livingSnapshot, restoreLiving, LIVING_RUNTIME, ensureAliases } from './living-bonds.js';
 import { saveSettingsDebounced, chat_metadata } from '../../../../script.js';
 import { extension_settings }    from '../../../extensions.js';
 import { tr }                    from './i18n.js';
@@ -121,6 +121,7 @@ export function syncGroupRoster(d) {
       relationType: 'neutral', score: 0, maxScore: d.maxScore || 100, avatarUrl: '', description: '', avatar: m.avatar, auto: true });
     changed = true;
   }
+  if(d.groupNpcs.length)ensureAliases(d);
   return changed;
 }
 
@@ -131,6 +132,7 @@ export function ensureLDFields(d) {
   if(d._autoBigCD==null)d._autoBigCD=0;
   if(!Array.isArray(d._msgSnapshots))d._msgSnapshots=[];
   if(!Array.isArray(d.groupNpcs))d.groupNpcs=[];
+  if(d.groupNpcs.length)ensureAliases(d);
   return d;
 }
 

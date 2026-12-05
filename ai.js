@@ -431,7 +431,7 @@ function bindGroupNpcEvents() {
     toast('info', this.checked?'Описание не будет дублироваться в промпт':'Описание включено в промпт');
   });
   $(ct).off('change','.ls-npc-score-max').on('change','.ls-npc-score-max', function() { const n=npc(this.dataset.nid); if(n){n.maxScore=Math.max(1,parseInt(this.value)||100);save();renderGroupNpcs();} });
-  $(ct).off('click','.ls-npc-rt-btn').on('click','.ls-npc-rt-btn', function() { const n=npc(this.dataset.nid); if(!n) return; n.relationType=this.dataset.rt; save(); renderGroupNpcs(); });
+  $(ct).off('click','.ls-npc-rt-btn').on('click','.ls-npc-rt-btn', function() { const n=npc(this.dataset.nid); if(!n) return; n.relationType=this.dataset.rt;n.relationshipContext={...n.relationshipContext,locked:true}; save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-inc').on('click','.ls-npc-inc', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.min(n.score+1,n.maxScore); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-dec').on('click','.ls-npc-dec', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.max(n.score-1,MIN_SCORE); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-del-btn').on('click','.ls-npc-del-btn', function() { const d=chatLoveData(); d.groupNpcs=(d.groupNpcs||[]).filter(n=>n.id!==this.dataset.nid); save(); renderGroupNpcs(); });

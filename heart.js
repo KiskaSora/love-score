@@ -251,7 +251,7 @@ export function _renderWidgetContent(w) {
   if(view.label){
     const label=document.createElement('span');label.className='ls-widget-character';label.textContent=view.label;w.appendChild(label);
     w.setAttribute('aria-label',view.empty?'Группа: пока нет данных':view.label+' '+fmtScore(d.score)+' / '+d.maxScore);
-  }else w.setAttribute('aria-label','Love Score '+fmtScore(d.score)+' / '+d.maxScore);
+  }else w.setAttribute('aria-label',isPulse(d)?'Пульс '+pulseText(d):'Love Score '+fmtScore(d.score)+' / '+d.maxScore);
   if(view.empty){const n=w.querySelector('#ls-score-main,.ls-heart-num');if(n)n.textContent='—';const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='';}
   // Стрелка направления (тренд последних изменений)
   if (c.showTrend!==false) {

@@ -1,4 +1,4 @@
-import { applySignals, signalTags, signalCue, SIGNAL_RULE, applyProgress, livingCue, isPulse } from './living-bonds.js';
+import { applySignals, signalTags, signalCue, SIGNAL_RULE, applyProgress, livingCue, isPulse, shortId, npcTagMatches, signalView, reconcileSignals } from './living-bonds.js';
 import { saveSettingsDebounced, setExtensionPrompt, extension_prompt_types } from '../../../../script.js';
 import { cfg, chatLoveData, loveData, RELATION_TYPES, MIN_SCORE, PROMPT_KEY, toast, addToLog, roundScore, takeMsgSnapshot, restoreMsgSnapshot, takeFullState, restoreFullState, msgFp, getChat, getChatId, getAiMsgCount, getNativeGroup, findNativeNpc, syncGroupRoster, SNAP_CAP } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget, playWidgetFx } from './heart.js';
@@ -55,9 +55,9 @@ export function buildPrompt() {
   if(native){
     if(sp){
       const d=speakerView(real,sp);
-      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d,diaries.get(sp.id))+'\n'+livingCue(sp,diaries.get(sp.id),{group:true,desires:c.heartDesires!==false})+'\n'+(c.heartSignals!==false?signalCue(sp,diaries.get(sp.id))+'\n'+SIGNAL_RULE:'')+'\n'+groupDiaryCue(managedHeartState(real,selected,diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
+      return '[GROUP LOVE SCORE] You are '+sp.name+'. Track ONLY your own bond with the player. Other characters have separate relationships. Card and lived history determine behavior; do not assume romance, consent or reciprocity.\n'+relationshipGuidance(d,diaries.get(sp.id))+'\n'+livingCue(sp,diaries.get(sp.id),{group:c.heartStrings!==false,desires:c.heartDesires!==false})+'\n'+(c.heartSignals!==false?signalCue(sp,diaries.get(sp.id))+'\n'+SIGNAL_RULE:'')+'\n'+groupDiaryCue(managedHeartState(real,selected,c.heartSignals!==false?signalView(sp,diaries.get(sp.id)):diaries.get(sp.id),heartMemoryScope(sp),{forPrompt:true}))+'\n'+currentInitiative(real,history,before,diaries.get(sp.id),'native')+'\n'+tagRules(sp.score,sp.maxScore,c.autoSlowBurnPace);
     }
-    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LS:+0.1:short reason] --> or <!-- [LS:0] -->. A non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+currentInitiative(real,history,before,null,'native');
+    return '[GROUP LOVE SCORE] Track only the character speaking in this reply. After the narrative, outside reasoning, append one hidden signed change: <!-- [LS:+0.1:short reason] --> or <!-- [LS:0] -->. A non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered. Never use another character’s score or an absolute total. Reward earned actions only; ordinary turns may be zero.'+'\n'+(c.heartSignals!==false?SIGNAL_RULE:'')+'\n'+currentInitiative(real,history,before,null,'native');
   }
   // Solo with NPCs: use the same relationship engine, not Classic.
   // The main card has its own score; NPC changes use explicit stable IDs.
@@ -68,9 +68,9 @@ export function buildPrompt() {
     const rows=npcs.map(n=>{
       const state=managedHeartState(real,selected,diaries.get(n.id),heartMemoryScope(n),{forPrompt:true});
       const desc=n.skipDescInject?'':String(n.description||'').trim().slice(0,200);
-      return 'ID '+String(n.id)+' | '+String(n.name).slice(0,100)+' | '+n.score+'/'+n.maxScore+' | '+(RELATION_TYPES[n.relationType]?.label||'neutral')+(desc?' | '+desc:'')+(state?' | '+groupDiaryCue(state):'')+' | '+relationshipGuidance(n,diaries.get(n.id))+' | '+livingCue(n,diaries.get(n.id),{group:true,desires:c.heartDesires!==false})+(c.heartSignals!==false?' | '+signalCue(n,diaries.get(n.id),String(n.id)):'');
+      return 'ID '+shortId(n)+' | '+String(n.name).slice(0,100)+' | '+n.score+'/'+n.maxScore+' | '+(RELATION_TYPES[n.relationType]?.label||'neutral')+(desc?' | '+desc:'')+(state?' | '+groupDiaryCue(state):'')+' | '+relationshipGuidance(n,diaries.get(n.id))+' | '+livingCue(n,diaries.get(n.id),{group:c.heartStrings!==false,desires:c.heartDesires!==false})+(c.heartSignals!==false?' | '+signalCue(n,diaries.get(n.id),shortId(n)):'');
     });
-    prompt+='\n[INDIVIDUAL NPC RELATIONSHIPS]\n'+rows.join('\n').slice(0,4500);
+    prompt+='\n[INDIVIDUAL NPC RELATIONSHIPS]\n'+rows.join('\n').slice(0,9000);
     prompt+='\nOnly update NPCs who actually interact with the player. Append one signed change per changed NPC outside reasoning: <!-- [NS:ID:+0.1:reason] --> or <!-- [NS:ID:-0.1:reason] -->. Every non-zero change MUST include one short concrete sentence in the story language (aim for 6–12 words, at most 100 characters), explaining what the player did and why it mattered to this NPC. Use the exact ID above. No absolute totals. Each NPC uses the same selected pace relative to their own maximum. No points are transferred between characters.'+(c.heartSignals!==false?' For involved NPCs append <!-- [NB:ID:L,A,B,H] --> using the same B values. Omit unaffected NPCs.':'');
   }
   return prompt;
@@ -163,7 +163,7 @@ function updateSignals(d,c,text,msg){
  if(!tags.size)return;
  if(native){const n=findNativeNpc(d.groupNpcs,native.members,msg?.name,msg?.original_avatar);if(n)applySignals(n,tags.get(''),groupDiaryStates(d,history.slice(0,before)).get(n.id));return;}
  applySignals(d,tags.get(''),relationshipState(d,history,before).record);
- if(c.groupMode){const known=groupDiaryStates(d,history.slice(0,before));for(const n of d.groupNpcs||[])applySignals(n,tags.get(String(n.id)),known.get(n.id));}
+ if(c.groupMode){const known=groupDiaryStates(d,history.slice(0,before));for(const [id,v] of tags){if(!id)continue;const found=npcTagMatches(d.groupNpcs||[],id);if(found.length===1)applySignals(found[0],v,known.get(found[0].id));}}
 }
 function applyScoring(d,c,text,S,aiIndex,msg){
   const native=getNativeGroup();
@@ -217,6 +217,8 @@ function restoreTagsFromStream(msg) {
   const tag=scoreTagText(buf);
   const tags=tag&&!parseScoreTag(msg.mes)?[tag[0]]:[];
   const existing=signalTags(msg.mes),stream=signalTags(buf);
+  const npcTags=t=>{const out=new Map();for(const m of String(t||'').replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').matchAll(/<!--\s*\[(NPC_SCORE|NS):([^\]:]+):[^\]]*\]\s*-->/gi))out.set(m[1].toUpperCase()+':'+m[2],m[0]);return out;};
+  const oldNpc=npcTags(msg.mes);for(const [id,tag] of npcTags(buf))if(!oldNpc.has(id))tags.push(tag);
   for(const [id,v] of stream)if(!existing.has(id))tags.push('<!-- ['+(id?'NB:'+id:'B')+':'+(v.length?v.join(','):'0')+'] -->');
   if (!tags?.length) return false;
   const fixed = String(msg.mes || '').replace(/\s+$/, '') + '\n' + tags.join('\n');
@@ -284,7 +286,9 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs,
 
     // Применить теги поста к состоянию — с живыми сайд-эффектами (тосты, сердце, UI).
     liveS.freshReview=autoModeActive()&&branchRecord(chat,idx)!==prior;
+    if(c.heartSignals!==false&&autoModeActive()){const checkpoint=branchRecord(chat,idx);if(checkpoint&&!checkpoint.local){reconcileSignals(d,checkpoint);liveS.syncUI();}}
     if (!tagMode) applyScoring(d, c, text, liveS, getAiMsgCount(), msg);
+    for(const n of native?d.groupNpcs:[d,...(c.groupMode?d.groupNpcs:[])])if(n._livingReached&&n.score>=n.maxScore&&n._livingNotified!==n.maxScore&&n._livingMode!=='classic'&&!isPulse(n)){n._livingNotified=n.maxScore;toast('success',(n.name?n.name+': ':'')+'Сердце наполнено! В обзоре можно выбрать новый режим.');}
     // A verified, newly completed checkpoint is the only source of rare stars.
     if(autoModeActive()){
       const fresh=branchRecord(chat,idx);
@@ -328,6 +332,7 @@ export function onMessageSwiped(mesId, ui) {
     if (!pending) {
       entry.key = msgFp(msg);
       updateSignals(d,c,msg.mes||'',msg);
+      if(c.heartSignals!==false&&autoModeActive())reconcileSignals(d,branchRecord(chat,idx));
       applyScoring(d, c, msg.mes || '', {
         toast, pulse: pulseWidget, flip: flipWidget, refresh: refreshWidget,
         syncUI(){}, renderScoreLog(){}, renderMilestones(){}, renderGroupNpcs(){},
