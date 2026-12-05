@@ -1,3 +1,4 @@
+import { archiveHTML, renderArchive, bindArchive, ARCHIVE_CSS } from './archive-ui.js';
 import { isPulse, pulseText, pulseData, pulseHeartText } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, escHtml, toast, addToLog, roundScore, fmtScore, getScoreHistory, reanchorSnapshots, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData, getNativeGroup, syncGroupRoster } from './config.js';
@@ -14,7 +15,7 @@ export function injectStyles() {
   if (document.getElementById('ls-styles')) return;
   const el = document.createElement('style');
   el.id = 'ls-styles';
-  el.textContent = BOUTIQUE_CSS + `
+  el.textContent = BOUTIQUE_CSS + ARCHIVE_CSS + `
 /* ── Wand-menu popup ── */
 .ls-wand-item{display:flex;align-items:center;gap:10px;cursor:pointer;}
 .ls-wand-item .fa-heart{color:#ff4466;}
@@ -564,7 +565,7 @@ export function settingsPanelHTML() {
     </div>
     <div id="ls-debug-content"></div>`;
 
-  const storageContent = `
+  const storageContent = `${archiveHTML()}<details class="ls-fold ls-archive-maintenance"><summary>Управление хранилищем</summary>
     <div class="ls-hint">Love Score заводит отдельную запись на каждый чат, который вообще открывали — даже если счёт там ни разу не менялся. Со временем это раздувает настройки таверны. Текущий чат в списке не показывается — его не трогаем.</div>
     <div class="ls-row" style="gap:8px;flex-wrap:wrap;">
       <button type="button" id="ls-storage-prune-empty" class="menu_button"><i class="fa-solid fa-broom"></i> Почистить пустые записи</button>
@@ -575,7 +576,7 @@ export function settingsPanelHTML() {
       <label class="checkbox_label" style="margin:0;gap:5px;"><input type="checkbox" id="ls-storage-select-all"><span>Выбрать всё</span></label>
       <button type="button" id="ls-storage-delete-selected" class="menu_button" style="margin-left:auto;white-space:nowrap;" disabled>Удалить выбранное</button>
     </div>
-    <div id="ls-storage-list" style="margin-top:6px;"></div>${storageDangerHTML()}`;
+    <div id="ls-storage-list" style="margin-top:6px;"></div>${storageDangerHTML()}</details>`;
 
   // Внутренность панели — дашборд-шапка + горизонтальные вкладки. Переиспользуется в попапе wand-меню.
   function panelInnerHTML() {
@@ -603,7 +604,7 @@ export function settingsPanelHTML() {
         <button type="button" class="ls-nav-more" aria-expanded="false" aria-controls="ls-nav-extra"><i class="fa-solid fa-ellipsis"></i><span>Ещё</span></button>
         <div class="ls-nav-extra" id="ls-nav-extra">
           <div class="ls-nav-tab" data-tab="debug" role="button" tabindex="0"><i class="fa-solid fa-bug"></i><span>Отладка</span></div>
-          <div class="ls-nav-tab" data-tab="storage" role="button" tabindex="0"><i class="fa-solid fa-database"></i><span>Хранилище</span></div>
+          <div class="ls-nav-tab" data-tab="storage" role="button" tabindex="0"><i class="fa-solid fa-database"></i><span>Архив</span></div>
         </div>
       </div>
       <div class="ls-tab-pane active" data-pane="overview">${overviewContent()}</div>
@@ -830,7 +831,7 @@ function updateStorageDeleteBtn() {
 }
 
 export function renderStorage() {
-  const ct = document.getElementById('ls-storage-list'); if (!ct) return;
+  renderArchive();const ct = document.getElementById('ls-storage-list'); if (!ct) return;
   const entries = getChatStorageEntries();
   const summary = document.getElementById('ls-storage-summary');
   const totalBytes = entries.reduce((s, e) => s + e.sizeBytes, 0);
@@ -974,6 +975,7 @@ function bindPanelControls(root){
 
 // ─── Основные события ─────────────────────────────────────────────────────────
 export function bindMainEvents() {
+  bindArchive(document.getElementById('ls-archive'),()=>{updatePromptInjection();syncUI();renderStorage();});
   bindPanelControls(document.getElementById('ls-panel-inner'));
   bindAutoView();
   if (!window._lsResetBound) { window._lsResetBound = true; document.addEventListener('ls-data-reset', () => { refreshWidget(); syncUI(); renderScoreLog(); renderStorage(); }); }

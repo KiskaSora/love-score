@@ -1,3 +1,4 @@
+import { activateArchiveReviews } from './archive-ui.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { extension_settings } from '../../../extensions.js';
 import { EXT_NAME, defaultSettings, cfg, pruneEmptyChatData } from './config.js';
@@ -63,6 +64,7 @@ jQuery(() => {
     document.addEventListener('ls-auto-retry', () => {
       onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs, 'ls-force-review');
     });
+    activateArchiveReviews();
     createWidget(openLoveScorePanel);
     updatePromptInjection();
 
@@ -116,6 +118,7 @@ jQuery(() => {
 
     if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, () => {
       resetGroupSpeaker();
+      activateArchiveReviews();
       updatePromptInjection();
       // Перерисовать виджет-сердце под данные нового чата (счёт, цвет, тип).
       refreshWidget();
