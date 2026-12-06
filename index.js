@@ -1,12 +1,15 @@
+import { activateArchiveReviews } from './archive-ui.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { extension_settings } from '../../../extensions.js';
 import { EXT_NAME, defaultSettings, cfg, pruneEmptyChatData } from './config.js';
 import { injectStyles, syncUI, bindMainEvents, renderDebug, openLoveScorePanel } from './ui.js';
 import { createWidget, refreshWidget } from './heart.js';
-import { updatePromptInjection, onMessageReceived, onMessageDeleted, onSwipeGenerationStart, onMessageSwiped, onChatCompletionPromptReady, onTextPromptReady, onGroupGenerationStart, resetGroupSpeaker, setRosterRenderHook, onStreamToken, resetStreamBuf } from './prompt.js';
-import { renderGroupNpcs, showAutoRegenStatus, autoRegenAll } from './ai.js';
-import { renderScoreLog, renderMilestones } from './ui.js';
+import { updatePromptInjection, onMessageReceived, onMessageDeleted, onSwipeGenerationStart, onMessageSwiped, onChatCompletionPromptReady, onTextPromptReady, onGroupGenerationStart, resetGroupSpeaker, setRosterRenderHook, onStreamToken, resetStreamBuf, prepareInitiativeContext } from './prompt.js';
+import { renderGroupNpcs } from './ai.js';
+import { renderScoreLog } from './ui.js';
 import { tr } from './i18n.js';
+import { invalidateAutoReview, prepareAutoProfile, prepareAutoPromptContext } from './slowburn-observer.js';
+import { injectAutoStyles } from './autoview.js';
 
 // Зарегистрировать пункт в wand-меню (значок 🪄 над полем ввода)
 function registerWandMenuItem() {
@@ -34,13 +37,9 @@ jQuery(() => {
     for (const [k, v] of Object.entries(defaultSettings)) if (k !== 'isEnabled' && c[k] === undefined) c[k] = structuredClone(v);
     c.isEnabled = (_savedEnabled === false) ? false : true;
     if (c.widgetPos && c.widgetPos.top == null) c.widgetPos = null;
-    if (!c.presets)              c.presets = [];
-    if (!c.genScope)             c.genScope = { ...defaultSettings.genScope };
     if (!c.heartStyle)           c.heartStyle = 'svg';
-    if (!c.groupNpcs)            c.groupNpcs = [];
     if (c.groupMode == null)     c.groupMode = false;
     if (!c.genLorebookEntryIds)  c.genLorebookEntryIds = [];
-    if (c.genUseCard == null)    c.genUseCard = true;
 
     // Миграция: ручной ввод Endpoint/API Key убран — API берётся из профилей Connection Manager.
     // Старые значения стираем, чтобы ключ не лежал в настройках открытым текстом.
@@ -60,6 +59,12 @@ jQuery(() => {
     } catch {}
 
     injectStyles();
+    injectAutoStyles();
+    // Кнопка «Повторить оценку» из интерфейса: тот же путь, что и для нового ответа (снимок + оценка + очки)
+    document.addEventListener('ls-auto-retry', () => {
+      onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs, 'ls-force-review');
+    });
+    activateArchiveReviews();
     createWidget(openLoveScorePanel);
     updatePromptInjection();
 
@@ -70,9 +75,18 @@ jQuery(() => {
       try { if (event_types.APP_READY) eventSource.on(event_types.APP_READY, registerWandMenuItem); } catch {}
     }
 
+    for (const ev of [event_types.GENERATION_STARTED, event_types.CHAT_CHANGED, event_types.MESSAGE_DELETED, event_types.MESSAGE_SWIPED, event_types.MESSAGE_SENT]) {
+      if (ev) eventSource.on(ev, invalidateAutoReview);
+    }
+    if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, async (type, opts, dryRun) => {
+      prepareInitiativeContext(type,opts,dryRun);
+      prepareAutoPromptContext(type, opts, dryRun);
+      await prepareAutoProfile(type, opts, dryRun);
+      saveSettingsDebounced(); updatePromptInjection();
+    });
     eventSource.on(event_types.MESSAGE_SENT, () => updatePromptInjection());
     eventSource.on(event_types.MESSAGE_RECEIVED, (_msgId, type) =>
-      onMessageReceived(syncUI, renderScoreLog, renderMilestones, renderGroupNpcs, showAutoRegenStatus, () => autoRegenAll(syncUI), type)
+      onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs, type)
     );
 
     // Старт генерации свайпа — откатить инжект к базовому счёту, чтобы AI не считал
@@ -94,22 +108,17 @@ jQuery(() => {
 
     // Листание свайпов — счёт следует за тем вариантом, который сейчас на экране
     if (event_types.MESSAGE_SWIPED) eventSource.on(event_types.MESSAGE_SWIPED, (mesId) =>
-      onMessageSwiped(mesId, () => { refreshWidget(); syncUI(); renderScoreLog(); renderMilestones(); renderGroupNpcs(); })
+      onMessageSwiped(mesId, () => { refreshWidget(); syncUI(); renderScoreLog(); renderGroupNpcs(); })
     );
 
     // Удаление сообщения(ий) в таверне — откатить счёт и эффекты к состоянию «до удалённого поста»
     if (event_types.MESSAGE_DELETED) eventSource.on(event_types.MESSAGE_DELETED, (newLen) =>
-      onMessageDeleted(newLen, () => { refreshWidget(); syncUI(); renderScoreLog(); renderMilestones(); renderGroupNpcs(); })
+      onMessageDeleted(newLen, () => { refreshWidget(); syncUI(); renderScoreLog(); renderGroupNpcs(); })
     );
 
     if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, () => {
       resetGroupSpeaker();
-      cfg().lastCheckedMessageId = null;
-      cfg()._autoSuggestMsgCounter = 0;
-      const _ar  = document.getElementById('ls-analyze-result');   if (_ar)  { _ar.style.display  = 'none'; _ar.innerHTML  = ''; }
-      const _as  = document.getElementById('ls-analyze-status');   if (_as)    _as.textContent = '';
-      const _ti  = document.getElementById('ls-type-info');        if (_ti)  { _ti.style.display  = 'none'; _ti.dataset.showing = ''; }
-      const _sug = document.getElementById('ls-autosuggest-result'); if (_sug) { _sug.style.display = 'none'; _sug.innerHTML = ''; }
+      activateArchiveReviews();
       updatePromptInjection();
       // Перерисовать виджет-сердце под данные нового чата (счёт, цвет, тип).
       refreshWidget();
@@ -120,3 +129,4 @@ jQuery(() => {
     try { if (typeof toastr !== 'undefined') toastr.error?.('Love Score: ошибка инициализации — ' + e.message, 'Love Score'); } catch {}
   }
 });
+

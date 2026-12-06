@@ -1,6 +1,8 @@
+import { livingSnapshot, restoreLiving, LIVING_RUNTIME, ensureAliases } from './living-bonds.js';
 import { saveSettingsDebounced, chat_metadata } from '../../../../script.js';
 import { extension_settings }    from '../../../extensions.js';
 import { tr }                    from './i18n.js';
+import { EXTRA_RELATION_TYPES } from './relationship-model.js';
 
 // ─── Константы ────────────────────────────────────────────────────────────────
 export const EXT_NAME   = 'love-score';
@@ -8,64 +10,17 @@ export const PROMPT_KEY = EXT_NAME + '_injection';
 export const MIN_SCORE  = -100;
 
 // ─── Настройки по умолчанию ───────────────────────────────────────────────────
+// Existing Classic settings are deliberately left in the saved object, but not read by this engine.
 export const defaultSettings = {
-  isEnabled: true, maxScore: 100, gradualProgression: true,
-  // ── Hardcore-режим ──
-  hardcoreMode: false,          // главный флаг режима
-  hardcorePositiveCap: 0.5,     // макс. прирост за один ответ («труд»)
-  hardcoreNegativeMult: 2.0,    // множитель штрафов (ошибки бьют больнее)
-  hardcoreDecayEnabled: true,   // очки «остывают» при простое
-  hardcoreDecayPerStep: 0.3,    // на сколько остывают за один шаг decay
-  hardcoreDecayInterval: 3,     // через сколько ходов без прогресса срабатывает decay
-  hardcoreBreakthroughCD: 10,   // кулдаун breakthrough в сообщениях
-  // ── Холодный старт ──
-  coldStartEnabled: false,      // новые чаты начинаются в минусе
-  coldStartScore: -30,          // стартовое значение (стена недоверия)
-  // ── Шрамы ──
-  scarsEnabled: false,          // память о крупных обидах
-  scarThreshold: 10,            // падение на сколько и больше оставляет шрам
-  scarHealMargin: 30,           // на сколько выше точки обиды нужно подняться, чтобы зажил (0 = навсегда)
-  // ── Отображение ──
-  showTrend: true,              // стрелка направления у сердечка
-  showSparkline: true,          // мини-график истории очков
-  openOnDblClick: true,         // двойной тап/клик по сердечку открывает панель (ПК и телефон)
-  // ── Подача инжекта ──
-  hideRules: false,             // не показывать боту правила/дельты/майлстоны — только поведение и счёт
-  injectTone: 'strict',         // тон инжекта: 'strict' | 'hints' | 'monologue'
-  injectDepth: 0,               // глубина инжекта в чате (IN_CHAT): 0 = вплотную к ответу; выше = дальше вверх по истории (слабее фиксация reasoning-моделей)
-  scoreReason: true,            // AI добавляет короткое обоснование в тег [LOVE_SCORE:X:причина] — пишется в лог истории
-  restoreStreamTag: true,       // если тег был виден при стриминге, а в итоговом посте пропал (trim/regex) — вернуть его из стрима
-  injectRole: 'system',         // роль сообщения-инжекта: 'system' | 'user' | 'assistant' (часть моделей/пресетов лучше слушается user)
-  quietScoring: true,           // подсчёт — «тихая» служебная операция: не размышлять/не считать вслух в reasoning, тег только в конце видимого ответа
-  // ── Streak и импульс события ──
-  streakEnabled: true,          // серия положительных ответов даёт бонус
-  streakNeeded: 3,              // сколько подряд плюсовых ответов активируют стрик
-  streakMult: 1.5,             // множитель к следующему приросту (обычный режим)
-  momentumEnabled: true,        // эхо после крупного сдвига
-  momentumThreshold: 8,         // |дельта| от которой включается импульс
-  momentumTurns: 2,             // сколько ходов держится заметка в промпте
-  // ── Маршруты и соперник ──
-  arcsEnabled: false,           // [legacy] деление истории на нарративные арки (мигрирует в routesEnabled)
-  routesEnabled: false,         // ветки развития по типу отношений
-  rivalEnabled: false,          // [legacy] одиночный соперник (мигрирует в NPC с isRival)
-  rivalPressure: 0.5,           // дефолтное давление соперника на счёт за каждый его +1
-  widgetPos: null, widgetSize: 64, heartStyle: 'svg',
-  lastCheckedMessageId: null, chatLoveData: {},
-  genProfileId: '', genLang: 'ru', genUserNotes: '',
-  genScope: { changes: true, positiveRanges: true, negativeRanges: true, milestones: true, suggestedMax: true },
-  chatAnalysisMsgCount: 20,
-  milestoneMinMsgs: 6,          // событие не чаще раза в N ответов ИИ (0 = без гейта)
-  stripOldTags: true,           // вырезать теги из старых постов в исходящем промпте
-  keepTagMsgs: 3,               // сколько последних постов оставить с тегами (как образец)
-  scaleCompact: false,          // слать боту только соседние диапазоны шкалы, а не все сразу
-  presets: [],
-  autoSuggestEnabled: false,
-  autoSuggestInterval: 20,
-  _autoSuggestMsgCounter: 0,
-  groupMode: false,
-  groupNpcs: [],
-  genLorebookEntryIds: [],
-  genUseCard: true,
+  autoSlowBurnPace:'slow',autoReviewInterval:15,autoScoreMode:'tags',
+  isEnabled:true,maxScore:100,
+  showTrend:true,showSparkline:true,openOnDblClick:true,
+  injectDepth:0,restoreStreamTag:true,injectRole:'system',
+  widgetPos:null,widgetSize:64,heartStyle:'svg',appearancePalette:'pastel',
+  widgetGlow:true,widgetVisible:true,dashboardHeart:true,
+  heartFx:true,heartFxEcho:true,heartFxCold:true,heartFxSpecial:true,heartFxDelta:true,heartFxWater:false,
+  chatLoveData:{},genProfileId:'',stripOldTags:true,keepTagMsgs:3,
+  groupMode:false,genLorebookEntryIds:[]
 };
 
 // ─── Типы отношений ───────────────────────────────────────────────────────────
@@ -82,51 +37,16 @@ export const RELATION_TYPES = {
   rival:      { label: 'Соперник',     color: '#2979ff', deep: '#003a99', icon: 'fa-hand-fist',           desc: 'Уважение через конкуренцию. Напряжённая динамика.',
     genGuide: 'Respect forged through competition. Patterns: challenges, taunts, grudging admiration, pushing each other to improve, crackling tension. Affection shows up as wanting the other at their best. Milestones: earning acknowledgment, a hard-won truce, fighting side by side, the rival admitting the player matters. Tone: charged, competitive, prideful.' },
   obsession:  { label: 'Одержимость',  color: '#a855f7', deep: '#5c00b0', icon: 'fa-heart-circle-bolt',   desc: 'Всепоглощающая фиксация. Тёмная, болезненная привязанность.',
-    genGuide: 'All-consuming, UNHEALTHY fixation — NOT cozy or safe. Patterns: possessiveness, idealization, obsessive focus on the player, anxiety and clinginess when apart, jealousy that ESCALATES instead of resolving, eroding the player\'s boundaries, a need for control reframed as devotion, mood swings between worship and panic. Milestones: demands for exclusivity, monitoring/checking up, dramatic declarations, terror of abandonment, refusal to let go. Tone: dark, intense, suffocating, feverish — clearly distinct from healthy romance.' },
+    genGuide: 'An unhealthy fixation, distinct from trust and reciprocal love. Portray its established possessiveness, jealousy or fear of abandonment in character without treating them as proof of consent or affection. Positive progress means improved regard, respect or reduced harmful antagonism, never escalating control or deeper obsession. No forced reciprocation or automatic romance.' },
   hostile:    { label: 'Ненависть',    color: '#2e8b00', deep: '#050f00', icon: 'fa-heart-crack',         desc: 'Открытая ненависть и враждебность. Перевёрнутое сердце — символ ненависти.',
-    genGuide: 'Open hatred and antagonism. Patterns: contempt, cruelty, threats, sabotage, cold rejection. "Positive" progress here does NOT mean warmth — it means hatred deepening into a charged, dangerous fixation or, at best, grudging restraint. Milestones: confrontations, humiliations, dangerous escalations, a wary standoff. Tone: cold, venomous, dangerous.' },
+    genGuide: 'Established hatred and antagonism rooted in actual history. Positive progress ALWAYS means improved regard: reduced hostility, earned restraint, recognition or a possible truce. Deepening hatred, cruelty or fixation is negative progress. Improvement does not imply attraction, forgiveness, romantic intimacy or automatic violence. Preserve character-specific reasons and unresolved barriers.' },
+  ...EXTRA_RELATION_TYPES,
 };
 
 // ─── Фабрика данных любви ─────────────────────────────────────────────────────
 export const mkLoveData = () => ({
-  score: 0, maxScore: 100, relationType: 'neutral', scoreLog: [],
-  // ── Hardcore runtime (per-chat) ──
-  _hcStaleCounter: 0,           // ходов подряд без положительного прогресса
-  _hcBreakthroughCD: 0,         // оставшийся кулдаун breakthrough
-  _coldStarted: false,          // чат начался с «холодного старта» (стена недоверия)
-  _streakCount: 0,              // подряд идущих положительных ответов
-  _momentumTurns: 0,            // сколько ходов ещё держится импульс события
-  _momentumDir: 0,             // направление импульса: 1 рост, -1 падение
-  _msgSnapshots: [],            // стек снимков «до сообщения» по индексам — откат при рероле/свайпе и удалении
-  arcs: [],                     // [legacy] нарративные арки: { id, name, min, max, description }
-  routes: [],                   // маршруты-ветки: { id, name, relationType, description }
-  _currentRoute: null,          // id текущего маршрута (по типу отношений)
-  rival: null,                  // [legacy] одиночный соперник — мигрирует в groupNpcs
-  groupNpcs: [],                // окружение: NPC, среди них могут быть соперники (isRival)
-  scars: [],                    // шрамы: { id, text, atScore, delta, date, healed }
-  _lastMilestoneAiMsgIdx: -1,   // на каком по счёту ответе ИИ сработал последний майлстоун (-1 = ещё не срабатывал) — гейт темпа
-  scoreChanges: [
-    { delta: 1,   description: '' }, { delta: 2,   description: '' },
-    { delta: -1,  description: '' }, { delta: -2,  description: '' },
-    { delta: -5,  description: '' }, { delta: -10, description: '' }
-  ],
-  scaleInterpretations: [
-    { min: 0,    max: 10,  description: '' }, { min: 11, max: 30,  description: '' },
-    { min: 31,   max: 50,  description: '' }, { min: 51, max: 70,  description: '' },
-    { min: 71,   max: 85,  description: '' }, { min: 86, max: 95,  description: '' },
-    { min: 96,   max: 100, description: '' },
-    { min: -30,  max: -1,  description: '' }, { min: -70, max: -31, description: '' },
-    { min: -100, max: -71, description: '' }
-  ],
-  milestones: [
-    { threshold: 15, description: 'Сделай комплимент или небольшой знак внимания.', done: false },
-    { threshold: 30, description: 'Предложи встретиться или провести время вместе.', done: false },
-    { threshold: 50, description: 'Сделай подарок или особый жест.',                done: false },
-    { threshold: 65, description: 'Впервые открыто признайся в чувствах.',          done: false },
-    { threshold: 80, description: 'Заговори о серьёзных отношениях.',               done: false },
-    { threshold: 90, description: 'Сделай предложение руки и сердца.',              done: false },
-    { threshold: 97, description: 'Заговори о совместном будущем.',                 done: false }
-  ]
+  score:0,maxScore:100,relationType:'neutral',scoreLog:[],
+  _autoBigCD:0,_msgSnapshots:[],groupNpcs:[]
 });
 
 // ─── Аксессоры ────────────────────────────────────────────────────────────────
@@ -142,31 +62,6 @@ export function getChatId() {
 }
 
 // ─── Профили персонажей ──────────────────────────────────────────────────────
-// Ключ — файл аватара карточки (стабилен при переименовании). В группах профиля нет.
-export function getCharKey() {
-  try {
-    const x = SillyTavern?.getContext?.() ?? {};
-    if (x.groupId) return null;
-    return x.characters?.[x.characterId]?.avatar || null;
-  } catch { return null; }
-}
-export function getCharName() {
-  try { const x = SillyTavern?.getContext?.() ?? {}; return x.characters?.[x.characterId]?.name || ''; }
-  catch { return ''; }
-}
-export function getCharProfile() {
-  const k = getCharKey();
-  return k ? (cfg().characterProfiles?.[k] || null) : null;
-}
-function applyCharProfileToFresh(fresh) {
-  const prof = getCharProfile(); if (!prof) return;
-  const cl = v => JSON.parse(JSON.stringify(v || []));
-  if (prof.scoreChanges?.length)         fresh.scoreChanges         = cl(prof.scoreChanges);
-  if (prof.scaleInterpretations?.length) fresh.scaleInterpretations = cl(prof.scaleInterpretations);
-  if (prof.milestones?.length)           fresh.milestones           = cl(prof.milestones).map(m => ({ ...m, done: false }));
-  if (prof.maxScore)                     fresh.maxScore             = Math.max(1, parseInt(prof.maxScore, 10) || fresh.maxScore);
-}
-
 // ─── Нативные группы таверны ─────────────────────────────────────────────────
 export function getNativeGroup() {
   try {
@@ -184,9 +79,31 @@ export function getNativeGroup() {
 
 const _lc = v => String(v || '').trim().toLowerCase();
 export function npcMatches(n, name, avatar) {
-  return !!((avatar && n.avatar && n.avatar === avatar) || (name && (_lc(n.name) === _lc(name) || _lc(n.nameEn) === _lc(name))));
+  if(avatar&&n.avatar)return n.avatar===avatar;
+  return !!(name&&(_lc(n.name)===_lc(name)||_lc(n.nameEn)===_lc(name)));
 }
 
+// Identity: a native card is identified by its avatar filename, never by a
+// display name when two cards share that name. Legacy entries may be adopted only
+// when both the roster name and the unbound saved entry are unambiguous.
+export function findNativeNpc(npcs,members,name,avatar){
+  const cards=Array.isArray(members)?members:[];
+  const list=Array.isArray(npcs)?npcs:[];
+  if(avatar){
+    if(!cards.some(m=>m.avatar===avatar))return null;
+    const matches=list.filter(n=>n.avatar===avatar);
+    return matches.length===1?matches[0]:null;
+  }
+  const matches=cards.filter(m=>_lc(m.name)===_lc(name));
+  if(!name||matches.length!==1)return null;
+  const found=list.filter(n=>n.avatar===matches[0].avatar);
+  return found.length===1?found[0]:null;
+}
+export function findNamedNpc(npcs,name){
+  if(!String(name||'').trim())return null;
+  const matches=(npcs||[]).filter(n=>npcMatches(n,name));
+  return matches.length===1?matches[0]:null;
+}
 // Авто-ростер: участники нативной группы становятся NPC со своим счётом.
 // Вышедших из группы не удаляем — данные не теряем. Возвращает true, если что-то добавили.
 export function syncGroupRoster(d) {
@@ -194,64 +111,28 @@ export function syncGroupRoster(d) {
   if (!d.groupNpcs) d.groupNpcs = [];
   let changed = false;
   for (const m of g.members) {
-    const ex = d.groupNpcs.find(n => npcMatches(n, m.name, m.avatar));
-    if (ex) { if (!ex.avatar) { ex.avatar = m.avatar; changed = true; } continue; }
+    const exact=d.groupNpcs.filter(n=>n.avatar===m.avatar);
+    if(exact.length)continue;
+    const legacy=d.groupNpcs.filter(n=>!n.avatar&&npcMatches(n,m.name));
+    if(legacy.length===1&&g.members.filter(x=>_lc(x.name)===_lc(m.name)).length===1){
+      legacy[0].avatar=m.avatar;changed=true;continue;
+    }
     d.groupNpcs.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: m.name, nameEn: m.name,
       relationType: 'neutral', score: 0, maxScore: d.maxScore || 100, avatarUrl: '', description: '', avatar: m.avatar, auto: true });
     changed = true;
   }
+  if(d.groupNpcs.length)ensureAliases(d);
   return changed;
 }
 
 export function ensureLDFields(d) {
-  const mk = mkLoveData();
-  if (!d.scoreChanges)         d.scoreChanges         = mk.scoreChanges;
-  if (!d.scaleInterpretations) d.scaleInterpretations = mk.scaleInterpretations;
-  if (!d.milestones)           d.milestones           = mk.milestones;
-  if (!d.scoreLog)             d.scoreLog             = [];
-  if (d.maxScore == null)      d.maxScore             = mk.maxScore;
-  if (!d.relationType)         d.relationType         = 'neutral';
-  if (d._hcStaleCounter == null)   d._hcStaleCounter   = 0;
-  if (d._hcBreakthroughCD == null) d._hcBreakthroughCD = 0;
-  if (d._coldStarted == null)      d._coldStarted      = false;
-  if (d._streakCount == null)      d._streakCount      = 0;
-  if (d._momentumTurns == null)    d._momentumTurns    = 0;
-  if (d._momentumDir == null)      d._momentumDir      = 0;
-  if (!Array.isArray(d._msgSnapshots)) d._msgSnapshots    = [];
-  if (!d.arcs)                     d.arcs              = [];
-  if (!d.routes)                   d.routes            = [];
-  if (d._currentRoute === undefined) d._currentRoute   = null;
-  if (d.rival === undefined)       d.rival             = null;
-  if (!d.groupNpcs)                d.groupNpcs         = [];
-  if (!d.scars)                    d.scars             = [];
-  if (d._lastMilestoneAiMsgIdx === undefined) d._lastMilestoneAiMsgIdx = -1;
-
-  // ── Миграция: арки (по диапазону счёта) → маршруты (по типу отношений) ──
-  if (!d._routesMigrated) {
-    if ((d.arcs || []).length && !d.routes.length)
-      d.routes = d.arcs.map(a => ({ id: a.id, name: a.name || '', relationType: 'romance', description: a.description || '' }));
-    // правила: условие по арке → условие по маршруту (id сохранён при миграции)
-    (d.scoreChanges || []).forEach(r => { if (r.arc && !r.route) { r.route = r.arc; delete r.arc; } });
-    d._routesMigrated = true;
-  }
-
-  // ── NPC: поля соперника по умолчанию ──
-  (d.groupNpcs || []).forEach(n => { if (n.isRival == null) n.isRival = false; if (n.pressure == null) n.pressure = (cfg().rivalPressure ?? 0.5); });
-
-  // ── Миграция: одиночный соперник → NPC окружения с флагом isRival ──
-  if (!d._rivalMigrated) {
-    if (d.rival && (d.rival.name || '').trim()) {
-      d.groupNpcs.push({
-        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-        name: d.rival.name, nameEn: d.rival.name, relationType: 'rival',
-        score: d.rival.score || 0, maxScore: d.maxScore || 100, avatarUrl: '',
-        description: d.rival.note || '', isRival: true, pressure: (cfg().rivalPressure ?? 0.5)
-      });
-      cfg().groupMode = true; // соперник теперь живёт в окружении — включаем режим
-    }
-    d.rival = null;
-    d._rivalMigrated = true;
-  }
+  if(!Array.isArray(d.scoreLog))d.scoreLog=[];
+  if(d.maxScore==null)d.maxScore=100;
+  if(!d.relationType)d.relationType='neutral';
+  if(d._autoBigCD==null)d._autoBigCD=0;
+  if(!Array.isArray(d._msgSnapshots))d._msgSnapshots=[];
+  if(!Array.isArray(d.groupNpcs))d.groupNpcs=[];
+  if(d.groupNpcs.length)ensureAliases(d);
   return d;
 }
 
@@ -264,8 +145,7 @@ export function ensureLDFields(d) {
 // (порог→done, id→healed, id→счёт NPC). Пользовательские данные — тексты событий,
 // имена/описания/аватары NPC, сами шрамы — не копируются: иначе откат свайпа
 // отменял бы правки, сделанные человеком уже после поста.
-export const SNAP_SCALARS = ['score','_coldStarted','_hcStaleCounter','_hcBreakthroughCD',
-  '_streakCount','_momentumTurns','_momentumDir','relationType','_currentRoute','_lastMilestoneAiMsgIdx'];
+export const SNAP_SCALARS = ['score','_autoBigCD','relationType',...LIVING_RUNTIME];
 
 // Глубина истории снимков на чат (на сколько сообщений можно откатиться).
 export const SNAP_CAP = 20;
@@ -298,17 +178,12 @@ export function takeMsgSnapshot(d, c) {
   for (const k of SNAP_SCALARS) snap[k] = structuredClone(d[k] ?? null);
   // История счёта: записи всегда добавляются в начало, поэтому хватает её длины.
   snap.logLen     = (d.scoreLog   || []).length;
-  snap.milestones = (d.milestones || []).map(m => ({ threshold: m.threshold, done: !!m.done }));
-  snap.scars      = (d.scars      || []).map(s => ({ id: s.id, healed: !!s.healed }));
-  snap.groupNpcs  = (d.groupNpcs  || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType }));
-  snap._autoSuggestMsgCounter = c._autoSuggestMsgCounter || 0;
+  snap.groupNpcs  = (d.groupNpcs  || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0,...livingSnapshot(n) }));
   return snap;
 }
 
 // Снимки старого формата (полные клоны массивов) продолжают работать — отличаем
 // их по полям, которых в компактном слепке нет.
-const _isFullMiles = a => a.some(x => x && x.description !== undefined);
-const _isFullScars = a => a.some(x => x && x.text        !== undefined);
 const _isFullNpcs  = a => a.some(x => x && x.name        !== undefined);
 
 export function restoreMsgSnapshot(d, c, snap) {
@@ -324,46 +199,24 @@ export function restoreMsgSnapshot(d, c, snap) {
     d.scoreLog = log.slice(0, at).filter(e => e && e.manual).concat(log.slice(at));
   }
 
-  // События: возвращаем только флаг done и только тем, что снимок знал.
-  // Добавленные после поста события и их статусы остаются нетронутыми.
-  if (Array.isArray(snap.milestones)) {
-    if (_isFullMiles(snap.milestones)) d.milestones = structuredClone(snap.milestones);
-    else {
-      const was = new Map(snap.milestones.map(m => [m.threshold, !!m.done]));
-      (d.milestones || []).forEach(m => { if (was.has(m.threshold)) m.done = was.get(m.threshold); });
-    }
-  }
-
-  // Шрамы: снимаем те, что появились из тегов отката; записанные вручную живут дальше.
-  if (Array.isArray(snap.scars)) {
-    if (_isFullScars(snap.scars)) d.scars = structuredClone(snap.scars);
-    else {
-      const was = new Map(snap.scars.map(s => [s.id, !!s.healed]));
-      d.scars = (d.scars || []).filter(s => was.has(s.id) || s.manual);
-      d.scars.forEach(s => { if (was.has(s.id)) s.healed = was.get(s.id); });
-    }
-  }
-
   // NPC: откатываем только счёт и тип у тех, кто был в снимке. Имена, описания,
   // аватары и добавленные позже NPC не трогаем.
   if (Array.isArray(snap.groupNpcs)) {
-    if (_isFullNpcs(snap.groupNpcs)) d.groupNpcs = structuredClone(snap.groupNpcs);
-    else {
+    {
       const was = new Map(snap.groupNpcs.map(n => [n.id, n]));
       (d.groupNpcs || []).forEach(n => {
         const w = was.get(n.id);
-        if (w) { n.score = w.score; n.relationType = w.relationType; }
+        if (w) { n.score = w.score; n.relationType = w.relationType; if('_autoBigCD'in w)n._autoBigCD=w._autoBigCD; restoreLiving(n,w); }
       });
     }
   }
 
-  c._autoSuggestMsgCounter = snap._autoSuggestMsgCounter || 0;
 }
 
 // Полный слепок изменяемого состояния — для КОРОТКОГО круга «отложить → вернуть»
 // в памяти (см. onSwipeGenerationStart). В отличие от снимка сообщения хранит всё
 // целиком, поэтому возврат ничего не теряет. В настройки не пишется.
-const FULL_KEYS = [...SNAP_SCALARS, 'scoreLog', 'scars', 'milestones', 'groupNpcs'];
+const FULL_KEYS = [...SNAP_SCALARS, 'scoreLog', 'groupNpcs'];
 export function takeFullState(d) {
   const b = {};
   for (const k of FULL_KEYS) b[k] = structuredClone(d[k] ?? null);
@@ -387,19 +240,9 @@ export function reanchorSnapshots(d, patch = {}) {
     if (patch.clearLog) { if (typeof s.logLen === 'number') s.logLen = 0; if (Array.isArray(s.scoreLog)) s.scoreLog = []; }
     if (patch.relationType) s.relationType = patch.relationType;
     if (patch.set) Object.assign(s, patch.set);
-    if (patch.milestone) {
-      const m = (s.milestones || []).find(x => x.threshold === patch.milestone.threshold);
-      if (m) m.done = !!patch.milestone.done;
-    }
-    if (patch.milestonesAll !== undefined) (s.milestones || []).forEach(m => { m.done = !!patch.milestonesAll; });
-    if (patch.scarDrop)   s.scars = (s.scars || []).filter(x => x.id !== patch.scarDrop);
-    if (patch.scarHealed) {
-      const sc = (s.scars || []).find(x => x.id === patch.scarHealed.id);
-      if (sc) sc.healed = !!patch.scarHealed.healed;
-    }
     // Панель NPC — целиком ручная зона: после правки текущее состояние и есть база.
     if (patch.npcsFromCurrent && Array.isArray(s.groupNpcs) && !_isFullNpcs(s.groupNpcs))
-      s.groupNpcs = (d.groupNpcs || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType }));
+      s.groupNpcs = (d.groupNpcs || []).map(n => ({ id: n.id, score: n.score, relationType: n.relationType, _autoBigCD:n._autoBigCD??0,...livingSnapshot(n) }));
   }
 }
 
@@ -414,11 +257,6 @@ export function chatLoveData() {
     } else {
       const fresh = mkLoveData();
       fresh.maxScore = Math.max(1, parseInt(c.maxScore, 10) || fresh.maxScore);   // новый чат наследует настроенный максимум
-      if (c.coldStartEnabled) {
-        fresh.score = Math.max(MIN_SCORE, Math.min(0, c.coldStartScore ?? -30));
-        fresh._coldStarted = true;
-      }
-      applyCharProfileToFresh(fresh);   // профиль персонажа (если есть) заменяет дефолтные правила
       c.chatLoveData[id] = fresh;
     }
   }
@@ -466,26 +304,24 @@ export function loveData() { return chatLoveData(); }
 // только те, что дословно совпадают с дефолтом: нулевой счёт, пустые история,
 // шрамы, NPC, маршруты и снимки, нетронутые правила, шкала и события. Всё, чего
 // человек хоть раз коснулся, остаётся. Текущий чат не трогаем.
-function isPristineChatData(d, defMiles) {
-  return (d.score ?? 0) === 0 &&
-    !(d.scoreLog      || []).length && !(d.scars || []).length &&
-    !(d.groupNpcs     || []).length && !(d.routes || []).length && !(d.arcs || []).length &&
-    !(d._msgSnapshots || []).length &&
-    (!d.relationType || d.relationType === 'neutral') &&
-    !(d.scoreChanges         || []).some(x => (x.description || '').trim()) &&
-    !(d.scaleInterpretations || []).some(x => (x.description || '').trim()) &&
-    JSON.stringify(d.milestones || []) === defMiles;
+// Never auto-prune old or configured records, even if their visible score is zero.
+function isPristineChatData(d) {
+  if(!d||typeof d!=='object')return false;
+  const fresh=mkLoveData();
+  if(Object.keys(d).some(k=>!Object.hasOwn(fresh,k)))return false;
+  return (d.score??0)===0&&(d.maxScore??100)===100&&
+    (!d.relationType||d.relationType==='neutral')&&!(d._autoBigCD||0)&&
+    !(d.scoreLog||[]).length&&!(d.groupNpcs||[]).length&&!(d._msgSnapshots||[]).length;
 }
 
 export function pruneEmptyChatData() {
   const c = cfg();
   const store = c?.chatLoveData; if (!store) return 0;
-  const defMiles = JSON.stringify(mkLoveData().milestones);
   const cur = getChatId();
   let removed = 0;
   for (const [id, d] of Object.entries(store)) {
     if (id === cur || !d) continue;
-    if (isPristineChatData(d, defMiles)) { delete store[id]; removed++; }
+    if (isPristineChatData(d)) { delete store[id]; removed++; }
   }
   return removed;
 }
@@ -498,7 +334,6 @@ export function pruneEmptyChatData() {
 export function getChatStorageEntries() {
   const c = cfg();
   const store = c?.chatLoveData; if (!store) return [];
-  const defMiles = JSON.stringify(mkLoveData().milestones);
   const cur = getChatId();
   return Object.entries(store)
     .filter(([id, d]) => id !== cur && d)
@@ -511,7 +346,7 @@ export function getChatStorageEntries() {
       scarsCount: (d.scars     || []).length,
       npcCount: (d.groupNpcs || []).length,
       routesCount: (d.routes  || []).length,
-      pristine: isPristineChatData(d, defMiles),
+      pristine: isPristineChatData(d),
       sizeBytes: JSON.stringify(d).length,
     }))
     .sort((a, b) => b.sizeBytes - a.sizeBytes);
@@ -546,24 +381,15 @@ export function fmtScore(n) {
   return Number.isInteger(r) ? String(r) : r.toFixed(1);
 }
 
-export function getActiveInterp() {
-  const d = loveData();
-  return (d.scaleInterpretations || []).find(ip => d.score >= ip.min && d.score <= ip.max) ?? null;
-}
-
-export function getPendingMilestones() {
-  const d = loveData();
-  return (d.milestones || []).filter(m => !m.done && d.score >= m.threshold);
-}
-
 // manual = запись сделана человеком из панели, а не разбором тегов поста. Такие
 // записи переживают откат свайпа/удаления (см. restoreMsgSnapshot).
-export function addToLog(d, delta, reason, manual = false) {
+export function addToLog(d, delta, reason, manual = false, npc = null) {
   if (!d.scoreLog) d.scoreLog = [];
   const sign = delta >= 0 ? '+' : '';
   d.scoreLog.unshift({
     delta, sign: sign + delta, reason: reason || '',
-    score: roundScore(d.score),                                                  // счёт ПОСЛЕ изменения — для истории/экспорта
+    score: roundScore(npc ? npc.score : d.score),
+    ...(npc ? { npcId: String(npc.id), npcName: String(npc.name || 'NPC') } : {}),                                                  // счёт ПОСЛЕ изменения — для истории/экспорта
     date: new Date().toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }),
     ...(manual ? { manual: true } : {}),
   });
@@ -572,14 +398,14 @@ export function addToLog(d, delta, reason, manual = false) {
 
 // ─── Тренд и история (реконструкция из scoreLog) ──────────────────────────────
 export function getTrend(d) {
-  const log = d.scoreLog || [];
+  const log = (d.scoreLog || []).filter(e => !e.npcId);
   if (!log.length) return null;
   const recent = log.slice(0, 3).reduce((a, e) => a + (e.delta || 0), 0);
   return recent > 0 ? 1 : recent < 0 ? -1 : 0;
 }
 
 export function getScoreHistory(d, max = 14) {
-  const log = d.scoreLog || [];
+  const log = (d.scoreLog || []).filter(e => !e.npcId);
   const pts = [roundScore(d.score)];
   let cur = d.score;
   for (let i = 0; i < log.length && pts.length <= max; i++) {
@@ -587,52 +413,4 @@ export function getScoreHistory(d, max = 14) {
     pts.push(cur);
   }
   return pts.reverse();   // от старых к новым
-}
-
-// ─── Арки и условные правила ──────────────────────────────────────────────────
-// Активный маршрут — ветка, чей тип совпадает с текущим типом отношений
-export function getCurrentRoute(d) {
-  const routes = (d.routes || []).filter(r => r.name && r.name.trim());
-  if (!routes.length) return null;
-  const rt = d.relationType || 'neutral';
-  return routes.find(r => r.relationType === rt) || null;
-}
-
-// Условие правила выполнено для данного счёта/маршрута?
-export function ruleConditionMet(rule, score, routeId) {
-  if (rule.minScore != null && score < rule.minScore) return false;
-  if (rule.maxScore != null && score > rule.maxScore) return false;
-  if (rule.route && rule.route !== routeId) return false;
-  return true;
-}
-
-// Найти правило, чья дельта совпадает И условие выполнено (по счёту, к которому правило применяется)
-export function findMatchingRule(d, delta, scoreForCheck) {
-  const route = getCurrentRoute(d);
-  const routeId = route ? route.id : null;
-  return (d.scoreChanges || []).find(r =>
-    r.delta === delta && (r.description || '').trim() && ruleConditionMet(r, scoreForCheck, routeId)
-  );
-}
-
-// ─── Шрамы ────────────────────────────────────────────────────────────────────
-export function getActiveScars(d) {
-  return (d.scars || []).filter(s => !s.healed);
-}
-
-// manual = шрам записан человеком из панели, а не тегом поста. Пересчёт из чата
-// такие шрамы не воспроизводит, поэтому он их сохраняет (см. recomputeFromChat).
-export function addScar(d, text, delta, manual = false) {
-  if (!d.scars) d.scars = [];
-  d.scars.unshift({
-    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    text: String(text || '').trim().slice(0, 120) || 'Глубокая обида',
-    atScore: roundScore(d.score),
-    delta: roundScore(delta || 0),
-    date: new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
-    healed: false,
-    manual: !!manual,
-  });
-  if (d.scars.length > 30) d.scars.length = 30;
-  return d.scars[0];
 }
