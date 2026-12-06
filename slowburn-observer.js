@@ -1,8 +1,8 @@
-import { livingCue, signalCue, SIGNAL_RULE, isPulse, signalView, scoreAxis, reconcileSignals, AGREEMENT_GUIDE } from './living-bonds.js';
+import { livingCue, signalCue, SIGNAL_RULE, isPulse, signalView, SIGNAL_KEYS, scoreAxis, reconcileSignals, AGREEMENT_GUIDE } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster, roundScore, addToLog, reanchorSnapshots } from './config.js';
 import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
-import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary, compactGroupDiary, groupAutoSchedule, groupAutoCandidates, mergeHeartMemories, heartMemoryDigest, heartMemories, heartMemoryEnabled, managedHeartState, heartMemoryScope, historyJson, normalizeHistoryDraft, historySuggestedScore } from './slowburn-core.js';
+import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchMatches, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary, compactGroupDiary, groupAutoSchedule, groupAutoCandidates, mergeHeartMemories, heartMemoryDigest, heartMemories, heartMemoryEnabled, managedHeartState, heartMemoryScope, historyJson, normalizeHistoryDraft, historySuggestedScore } from './slowburn-core.js';
 import { relationshipCue, relationshipGuidance, inferRelationship, RELATION_INFERENCE_GUIDE, effectiveRelationship } from './relationship-model.js';
 let epoch=0;
 const pending=new WeakSet();
@@ -312,7 +312,7 @@ export function applyHistoryImport(draft,edited=draft?.state){
  const state=importState(edited);
  const previous=relationshipState(d,chat).record;
  const oldBaseline=d._autoBaseline;
- const timeline=edited?.timeline??(oldBaseline&&Number.isInteger(oldBaseline.before)&&oldBaseline.before<=chat.length&&oldBaseline.contextKey===branchKey(chat,oldBaseline.before)?oldBaseline.timeline:undefined);
+ const timeline=edited?.timeline??(oldBaseline&&Number.isInteger(oldBaseline.before)&&oldBaseline.before<=chat.length&&branchMatches(oldBaseline.contextKey,chat,oldBaseline.before)?oldBaseline.timeline:undefined);
  if(timeline)state.timeline=timeline;
  state.inferredRelationship=inferRelationship(edited?.inferredRelationship,chat.filter(m=>!m.is_system).map(m=>stripScoreTags(m.mes)))||previous?.inferredRelationship;
  const verified=(heartMemoryEnabled(d)?heartMemories({heartMemories:edited?.heartMemories}):[]).filter(e=>{const m=chat[e.index-1];return m&&!m.is_system&&typeof m.mes==='string'&&stripScoreTags(m.mes).replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').replace(/\s+/g,' ').includes(e.quote);});
@@ -322,6 +322,11 @@ export function applyHistoryImport(draft,edited=draft?.state){
  const memory=Array.isArray(edited?.storyFields)&&!edited.storyFields.includes('memory')&&previous?.memory?previous.memory:[state.summary,'Allowed: '+state.allowed,'Barrier: '+state.barrier,'Next: '+state.next,state.memory].join('\n').slice(0,1200);
  d._autoBaseline={...state,memory,before:draft.before,contextKey:draft.contextKey,at:Date.now(),source:draft.source||'manual'};
  d._autoFloor=chat.length;d._autoLocalStart=chat.length;
+ // A confirmed manual edit or selected relationship analysis sets the live meters too.
+ if(draft.source==='manual'||!Array.isArray(edited?.storyFields)||edited.storyFields.includes('relation')){
+  const signals={};for(const k of SIGNAL_KEYS)if(Number.isFinite(state.meters?.[k]))signals[k]=Math.round(state.meters[k]*10);
+  d._bondSignals=signals;d._bondLast=null;reanchorSnapshots(d,{set:{_bondSignals:structuredClone(signals),_bondLast:null}});
+ }
  // The estimate is explicitly opt-in; otherwise preserve the previous score.
  const target=draft.source==='ai'&&edited?.applySuggestedScore===true?historySuggestedScore(edited.suggestedScorePct,d.maxScore):undefined;
  if(target!==undefined){const delta=roundScore(target-d.score);if(delta){d.score=target;addToLog(d,delta,typeof edited.scoreReason==='string'&&edited.scoreReason.trim()?edited.scoreReason.trim().slice(0,180):'Стартовый счёт из истории',true);reanchorSnapshots(d,{score:delta});}}
@@ -336,6 +341,7 @@ export function isGroupDiaryBusy(d=chatLoveData()){return groupDiaryPending.has(
 export function groupDiaryTargets(d=chatLoveData()){
   const g=getNativeGroup();
   if(!g&&!cfg().groupMode)return [];
+  if(g&&syncGroupRoster(d))saveSettingsDebounced();
   return (d.groupNpcs||[]).filter(n=>n?.id&&n.name?.trim()&&(!g||g.members.some(m=>m.avatar===n.avatar)));
 }
 const GROUP_DIARY_SYSTEM=HISTORY_SYSTEM+

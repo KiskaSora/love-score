@@ -15,13 +15,15 @@ export function signalTags(text){
  return out;
 }
 export function applySignals(d,v,record){
- if(!v?.length)return;
- const old={...d._bondSignals},base=record?.meters||{};
+ const old={...d._bondSignals},base=record?.meters||{},changes=[];
+ const priorFor=k=>Number.isFinite(old[k])?old[k]:Number.isFinite(base[k])?Math.round(base[k]*10):null;
+ if(!v?.length){d._bondLast={present:Array.isArray(v),changes:[]};return;}
  for(let i=0;i<4;i++){const k=SIGNAL_KEYS[i],x=v[i];if(x==='?')continue;
- const prior=Number.isFinite(old[k])?old[k]:Number.isFinite(base[k])?Math.round(base[k]*10):null;
- if(x[0]==='='){if(prior===null)old[k]=clamp(Number(x.slice(1)),0,100);continue;}
- if(prior!==null)old[k]=clamp(prior+clamp(Number(x),-5,5),0,100);}
- d._bondSignals=old;
+ const prior=priorFor(k);
+ if(x[0]==='='){if(prior===null)old[k]=clamp(Number(x.slice(1)),0,100);}
+ else if(prior!==null)old[k]=clamp(prior+clamp(Number(x),-5,5),0,100);
+ if(x!=='0'||prior!==null)changes.push({key:k,before:prior,after:priorFor(k)});}
+ d._bondSignals=old;d._bondLast={present:true,changes};
 }
 export function signalView(d,record){const m={...record?.meters};for(const k of SIGNAL_KEYS)if(Number.isFinite(d._bondSignals?.[k]))m[k]=d._bondSignals[k]/10;return {...record,meters:m};}
 export function signalCue(d,record,id=''){const m=signalView(d,record).meters;return (id?'NB:'+id:'B')+' L,A,B,H='+SIGNAL_KEYS.map(k=>Number.isFinite(m[k])?Math.round(m[k]*10):'?').join(',');}
@@ -32,7 +34,7 @@ export function setLivingMode(d,mode,max){if(mode==='raise'){const n=Number(max)
 export function weather(d){const p=Number(d._livingPulse)||0;return p<=-30?'Кризис':p<-5?'Напряжение':p<=5?'Равновесие':p<30?'Тепло':'Расцвет';}
 export const pulseText=d=>{const p=Number(d._livingPulse)||0;return (p>0?'+':'')+p;};
 export function livingCue(d,record,{desires=true,group=false}={}){let s='';if(isPulse(d))s+='Established bond; pulse '+pulseText(d)+'/±50 (0=stable). Preserve history; judge present dynamics, no decay or automatic romance. ';if(isPulse(d)&&desires)s+='When optional initiative is offered, consider a shared plan, personal goal, surprise or needed conversation. Do not repeat completed plans. ';if(group){const a=effectiveAgreement(d,record);s+='Nonexclusive relationships: preference='+(a.preference||'auto')+'; awareness='+(a.awareness||'story')+'; agreement='+(a.consent||'unknown')+'; jealousy='+(a.jealousy||'character')+'. '+(a.conditions?'Stated conditions: '+String(a.conditions).slice(0,160)+'. ':'')+'In-character knowledge only; openness is not consent. No automatic jealousy or penalty.';}return s.trim();}
-export const LIVING_RUNTIME=['_bondSignals','_livingPulse','_livingReached','_livingHistory'];
+export const LIVING_RUNTIME=['_bondSignals','_bondLast','_livingPulse','_livingReached','_livingHistory'];
 export function livingSnapshot(n){return Object.fromEntries(LIVING_RUNTIME.map(k=>[k,structuredClone(n[k]??null)]));}
 export function restoreLiving(n,s){for(const k of LIVING_RUNTIME)if(k in s)n[k]=structuredClone(s[k]);}
 

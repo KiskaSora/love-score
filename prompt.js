@@ -161,7 +161,6 @@ function applyNativeGroupScore(d,c,text,S,msg,group){
 function updateSignals(d,c,text,msg){
  if(c.heartSignals===false)return;
  const tags=signalTags(text),native=getNativeGroup(),history=getChat(),before=Math.max(0,history.indexOf(msg));
- if(!tags.size)return;
  if(native){const n=findNativeNpc(d.groupNpcs,native.members,msg?.name,msg?.original_avatar);if(n)applySignals(n,tags.get(''),groupDiaryStates(d,history.slice(0,before)).get(n.id));return;}
  applySignals(d,tags.get(''),relationshipState(d,history,before).record);
  if(c.groupMode){const known=groupDiaryStates(d,history.slice(0,before));for(const [id,v] of tags){if(!id)continue;const found=npcTagMatches(d.groupNpcs||[],id);if(found.length===1)applySignals(found[0],v,known.get(found[0].id));}}
@@ -275,6 +274,7 @@ export async function onMessageReceived(syncUI, renderScoreLog, renderGroupNpcs,
     };
     // Режим тегов: сердечко двигается сразу, не дожидаясь пересмотра AI (он идёт после и очки не трогает).
     updateSignals(d,c,text,msg);
+    if(c.heartSignals!==false)liveS.syncUI();
     if (tagMode) applyScoring(d, c, text, liveS, getAiMsgCount(), msg);
 
     if (autoModeActive()) {

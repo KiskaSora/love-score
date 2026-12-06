@@ -1,5 +1,5 @@
 // Heart Archive v1: only Love Score data; no full chat, connection credentials or appearance.
-import { branchKey, groupDiaryKey, groupDiaryStates, relationshipState, managedHeartState, heartMemoryScope, groupDiaryIdentity } from './slowburn-core.js';
+import { branchKey, branchMatches, groupDiaryKey, groupDiaryStates, relationshipState, managedHeartState, heartMemoryScope, groupDiaryIdentity } from './slowburn-core.js';
 export const ARCHIVE_LIMIT=64*1024*1024;
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const forbidden=k=>['__proto__','prototype','constructor'].includes(k)||/^(?:genApiKey|genEndpoint|api[_-]?key|password|authorization|access[_-]?token|refresh[_-]?token|secret[_-]?key|credential[s]?)$/i.test(k);
@@ -67,7 +67,7 @@ export function parseArchive(text){
  return {...a,stories};
 }
 export function restoreReviews(snapshot,chat){
- if(!snapshot||snapshot.key!==branchKey(chat)||snapshot.count!==chat.length)return {matched:false,count:0};
+ if(!snapshot||!branchMatches(snapshot.key,chat)||snapshot.count!==chat.length)return {matched:false,count:0};
  let count=0;
  for(const row of snapshot.reviews||[]){
   const m=chat[row.index],t=m&&swipeText(m,row.swipe);

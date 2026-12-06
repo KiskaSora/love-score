@@ -23,14 +23,14 @@ const fields=[
 const icon=n=>'<i class="fa-solid '+n+'" aria-hidden="true"></i>';
 const chat=()=>SillyTavern.getContext().chat||[];
 const group=()=>!!getNativeGroup()||cfg().groupMode;
-let currentId,selected=new Set(),draft=null,busy=false,error='',serial=0,enabled=new Set(['relation','reasons','memory','initiative','timeline']);
-function sync(){const id=getChatId();if(id!==currentId){currentId=id;selected=new Set();draft=null;error='';serial++;}const valid=new Set(groupDiaryTargets().map(n=>String(n.id)));selected=new Set([...selected].filter(id=>valid.has(id)).slice(0,GROUP_DIARY_LIMIT));}
+let currentId,selected=new Set(),selectionTouched=false,draft=null,busy=false,error='',serial=0,enabled=new Set(['relation','reasons','memory','initiative','timeline']);
+function sync(){const id=getChatId();if(id!==currentId){currentId=id;selected=new Set();selectionTouched=false;draft=null;error='';serial++;}const valid=new Set(groupDiaryTargets().map(n=>String(n.id)));selected=new Set([...selected].filter(id=>valid.has(id)).slice(0,GROUP_DIARY_LIMIT));if(!selectionTouched&&!selected.size&&valid.size)selected=new Set([...valid].slice(0,GROUP_DIARY_LIMIT));}
 function available(){return fields.filter(f=>f[0]!=='score'||!group()).map(f=>f[0]);}
 function chosen(){return available().filter(k=>enabled.has(k));}
 function changeFields(){draft=null;error='';}
 function mergeState(next,prev={},selection=[]){
  const out={...prev};const pick=new Set(selection);
- for(const [key,,, ...keys] of fields)if(pick.has(key))for(const k of keys)if(next[k]!==undefined)out[k]=next[k];
+ for(const [key,,, ...keys] of fields)if(pick.has(key))for(const k of keys)if(next[k]!==undefined)out[k]=k==='meters'?{...prev.meters,...next.meters}:next[k];
  return out;
 }
 function soloMerged(v,selection){
@@ -95,6 +95,7 @@ export function renderStoryCore(){
  for(const n of targets){const id=String(n.id),on=selected.has(id);h+='<label class="checkbox_label"><input type="checkbox" data-ls-story-target value="'+escHtml(id)+'"'+(on?' checked':'')+((locked||(!on&&selected.size>=GROUP_DIARY_LIMIT))?' disabled':'')+'><i class="ls-story-dot" style="--ls-story-dot:'+relationshipHeartColor(effectiveRelationship(n,known?.get(n.id)).type,c.appearancePalette)+'" aria-hidden="true"></i>'+escHtml(n.name)+'</label>';}
  h+='</div>';}
  if(!c.isEnabled)h+='<div class="ls-story-caption">Включи Love Score для анализа.</div>';else if(!chat().some(characterReply))h+='<div class="ls-story-caption">В чате пока нет ответов персонажей.</div>';else if(!profile)h+='<button type="button" class="menu_button" data-ls-act="story-core-settings">'+icon('fa-plug')+' Выбрать AI-профиль</button>';
+ if(isGroup&&!targets.length)h+='<div class="ls-story-caption" role="status">Нет доступных героев. Добавь персонажей во вкладке «Герои» или отключи групповое окружение для одиночного чата.</div>';else if(isGroup&&!selected.size)h+='<div class="ls-story-caption" role="status">Выбери хотя бы одного героя: разделы анализа и герои выбираются отдельно.</div>';else if(!items.length)h+='<div class="ls-story-caption" role="status">Выбери хотя бы один раздел анализа.</div>';
  if(error)h+='<div class="ls-retry" role="alert">'+escHtml(error)+'</div>';
  if(draft){const v=draft.value,coverage=v.coverage;h+='<div class="ls-story-caption">Черновик — ещё не применён.'+(coverage?' Передано '+coverage.included+' из '+coverage.total+' сообщений; сокращено '+coverage.truncated+'.':'')+'</div>';
  if(v.warnings?.length)h+='<div class="ls-story-caption">'+v.warnings.map(escHtml).join(' · ')+'</div>';
@@ -111,7 +112,7 @@ export function renderStoryCore(){
 }
 export function storyCoreChange(el,refresh){
  if(!el?.dataset)return false;
- if('lsStoryTarget' in el.dataset){if(!busy){if(el.checked&&selected.size<GROUP_DIARY_LIMIT)selected.add(el.value);else selected.delete(el.value);changeFields();refresh();}return true;}
+ if('lsStoryTarget' in el.dataset){if(!busy){selectionTouched=true;if(el.checked&&selected.size<GROUP_DIARY_LIMIT)selected.add(el.value);else selected.delete(el.value);changeFields();refresh();}return true;}
  if('lsStoryScore' in el.dataset){if(draft&&!draft.group)draft.value.state.applySuggestedScore=el.checked;return true;}
  if('lsStoryProfile' in el.dataset){if(!busy){cfg().genProfileId=el.value;for(const id of ['ls-gen-profile-select','ls-ov-profile','ls-wiz-profile']){const select=document.getElementById(id);if(select)select.value=el.value;}changeFields();saveSettingsDebounced();refresh();}return true;}
  if('lsStoryInterval' in el.dataset){if(!busy){if(group())configureGroupAuto(chatLoveData(),chat(),{interval:el.value});else cfg().autoReviewInterval=reviewInterval(el.value);saveSettingsDebounced();refresh();}return true;}return false;
@@ -119,11 +120,11 @@ export function storyCoreChange(el,refresh){
 export function storyCoreClick(b,e,refresh,ids=null){
  const act=b.dataset.lsAct;if(!act?.startsWith('story-core-')&&!ids)return false;
  e.preventDefault();sync();
- if(act==='story-core-open'||ids){if(group()&&!busy){const list=ids||(b.dataset.nid?[b.dataset.nid]:null);if(list){selected=new Set(list.map(String).slice(0,GROUP_DIARY_LIMIT));changeFields();}}b.closest('.ls-panel-inner')?.querySelector('.ls-nav-tab[data-tab="overview"]')?.click();refresh();document.getElementById('ls-story-core')?.scrollIntoView({block:'nearest'});return true;}
+ if(act==='story-core-open'||ids){if(group()&&!busy){const list=ids||(b.dataset.nid?[b.dataset.nid]:null);if(list){selectionTouched=true;selected=new Set(list.map(String).slice(0,GROUP_DIARY_LIMIT));changeFields();}}b.closest('.ls-panel-inner')?.querySelector('.ls-nav-tab[data-tab="overview"]')?.click();refresh();document.getElementById('ls-story-core')?.scrollIntoView({block:'nearest'});return true;}
  if(act==='story-core-settings'){const detail=document.getElementById('ls-story-connection');if(detail){detail.open=true;detail.scrollIntoView({block:'nearest'});detail.querySelector('select')?.focus();}return true;}
  if(busy||isGroupDiaryBusy())return true;
  if(act==='story-core-field'){const k=b.dataset.v;if(available().includes(k)){enabled.has(k)?enabled.delete(k):enabled.add(k);changeFields();renderStoryCore();}return true;}
- if(act==='story-core-all'||act==='story-core-clear'){selected=new Set(act==='story-core-all'?groupDiaryTargets().slice(0,GROUP_DIARY_LIMIT).map(n=>String(n.id)):[]);changeFields();renderStoryCore();return true;}
+ if(act==='story-core-all'||act==='story-core-clear'){selectionTouched=true;selected=new Set(act==='story-core-all'?groupDiaryTargets().slice(0,GROUP_DIARY_LIMIT).map(n=>String(n.id)):[]);changeFields();renderStoryCore();return true;}
  if(act==='story-core-auto-toggle'){const d=chatLoveData();configureGroupAuto(d,chat(),{enabled:!getGroupAutoStatus(d,chat()).enabled});saveSettingsDebounced();refresh();return true;}
  if(act==='story-core-cancel'){draft=null;error='';renderStoryCore();return true;}
  if(act==='story-core-run'){const ticket=++serial,id=getChatId(),selection=chosen(),isGroup=group();if(!selection.length)return true;busy=true;error='';draft=null;renderStoryCore();

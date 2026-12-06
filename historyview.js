@@ -21,7 +21,7 @@ export function historyImportHTML({manualOnly=false}={}){
  const completed=state.source!=='none';
  if(!opened&&!v&&completed&&!state.invalidBaseline)return `<div class="ls-compact-history"><span>${icon('fa-check')} История подхвачена</span><button type="button" class="menu_button" data-ls-act="history-open">Обновить</button></div>`;
  if(!opened&&!v&&d._historyDismissed&&!state.invalidBaseline)return `<button type="button" class="menu_button" data-ls-act="history-open">${icon('fa-book-open')} Подхватить текущую историю</button>`;
- let h=`<div class="ls-pbox"><h4>${icon('fa-book-open')} ${manualOnly?'Редактировать состояние и память':'Подхватить текущую историю'}</h4><div class="ls-hint">${state.invalidBaseline?'История после подхвата изменена: прежнее исходное состояние не используется. ':''}Ответов персонажа: ${chat().filter(characterReply).length} · Очки сохранятся.</div>`;
+ let h=`<div class="ls-pbox"><h4>${icon('fa-book-open')} ${manualOnly?'Редактировать состояние и память':'Подхватить текущую историю'}</h4><div class="ls-hint">${state.stale?'История изменилась: последняя сохранённая оценка доступна для просмотра. ':''}Ответов персонажа: ${chat().filter(characterReply).length} · Очки сохранятся.</div>`;
  if(!v){
   if(errorText)h+=`<div class="ls-retry" role="alert">${icon('fa-triangle-exclamation')} ${escHtml(errorText)}<div class="ls-hint">Можно повторить или заполнить вручную. Очки не изменены.</div></div>`;
   h+=`<div class="ls-actions ls-history-actions"><button type="button" class="menu_button" data-ls-act="history-ai"${busy?' disabled':''}>${icon(busy?'fa-circle-notch fa-spin':'fa-wand-magic-sparkles')} ${busy?'Разбираю историю…':'Разобрать историю'}${busy?'':' <span class="ls-history-cost">· 1 AI-запрос</span>'}</button><button type="button" class="menu_button" data-ls-act="history-manual"${busy?' disabled':''}>${icon('fa-pen')} Вручную</button><button type="button" class="menu_button" data-ls-act="history-dismiss">Позже</button></div><details class="ls-fold"><summary>Как это работает</summary><div class="ls-hint">AI покажет черновик. Длинная история передаётся выборочно; результат можно исправить. Ручной ввод не вызывает AI.</div></details>`;
@@ -58,8 +58,14 @@ export function heartMemoryHTML(record,{group=false,open=false,readonly=false,np
   }).join('')+'</div>':'<div class="ls-hint">Важные события появятся после анализа.</div>')+'</details>';
 }
 
+const signalNames={liking:'Симпатия',attraction:'Притяжение',attachment:'Привязанность',hurt:'Обида'};
+export function signalReportHTML(subject){
+ const last=subject._bondLast,rows=Array.isArray(last?.changes)?last.changes:[];
+ const list=rows.map(e=>{const label=signalNames[e.key];if(!label)return '';const value=e.after==null?'—':e.after+'%';const delta=e.after==null?'нет оценки':e.before==null?'начальное значение':e.after===e.before?'без изменений':(e.after>e.before?'+':'')+(e.after-e.before)+' п.п.';return '<div class="ls-meter-caption"><span>'+label+'</span><b>'+value+' · '+delta+'</b></div>';}).join('');
+ return '<details class="ls-fold" data-ls-fold="bond-report" id="ls-bond-report"><summary>Дневник чувств</summary><div class="ls-hint">B — симпатия, притяжение, привязанность, обида (именно в этом порядке). До ±5 п.п. за ответ. LS — отдельные очки любви. Чувства, доверие и готовность обновляются через AI-анализ.</div>'+(last?(last.present?(list||'<div class="ls-hint">Эмоции без изменений.</div>'):'<div class="ls-hint">В последнем обработанном ответе нет B-тега.</div>'):'<div class="ls-hint">Изменения появятся после нового ответа.</div>')+'</details>';
+}
 export function relationshipOverviewHTML(){
- const d=chatLoveData(),{record,invalidBaseline}=relationshipState(d,chat()),r=cfg().heartSignals!==false?signalView(d,record):record,s=getAutoReviewStatus();
+ const d=chatLoveData(),state=relationshipState(d,chat()),record=state.displayRecord,r=cfg().heartSignals!==false?signalView(d,record):record,s=getAutoReviewStatus();
  const meter=(k,label,color)=>{
    const raw=r?.meters?.[k],v=typeof raw==='number'&&Number.isFinite(raw)?Math.max(0,Math.min(10,raw)):null;
    return `<div class="ls-dossier-meter" style="--ls-meter-color:var(--ls-${color})"><div class="ls-meter-caption"><span>${label}</span><b>${v===null?'—':Math.round(v*10)+'%'}</b></div><div class="ls-meter-track"${v===null?' aria-label="Нет оценки"':` role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v*10)}"`}><span style="width:${v===null?0:v*10}%"></span></div></div>`;
@@ -67,9 +73,11 @@ export function relationshipOverviewHTML(){
  const detail=(label,value)=>value?`<div class="ls-diary-part"><small>${label}</small><div class="ls-pre">${escHtml(value)}</div></div>`:'';
  const diary=diaryFields(r);
  return `<section class="ls-dossier ls-diary"><div class="ls-dossier-heading"><span class="ls-dossier-icon">${icon('fa-heart')}</span><h3>Отношения</h3></div>
- <div class="ls-dossier-meters">${meter('liking','Симпатия','rose')}${meter('hurt','Обида','blue')}${meter('attraction','Притяжение','sand')}${meter('attachment','Привязанность','sage')}</div>
+ <div class="ls-dossier-meters">${meter('liking','Симпатия','rose')}${meter('attraction','Притяжение','sand')}${meter('attachment','Привязанность','sage')}${meter('hurt','Обида','blue')}</div>
+ ${state.stale?'<div class="ls-hint" role="status">Показано последнее сохранённое состояние. После изменения сюжета его можно обновить; данные не удалены.</div>':''}
+ ${cfg().heartSignals!==false?signalReportHTML(d):''}
  ${!r?.meters||!Object.values(r.meters).some(v=>typeof v==='number'&&Number.isFinite(v))?'<div class="ls-hint">Шкалы появятся после анализа.</div>':''}
- ${detail('Между вами сейчас',r?.summary||r?.memory?.split('\n')[0].slice(0,240)||(invalidBaseline?'История изменилась. Обнови её.':'Отношения пока не оценены.'))}
+ ${detail('Между вами сейчас',r?.summary||r?.memory?.split('\n')[0].slice(0,240)||'Отношения пока не оценены.')}
  <details class="ls-fold ls-diary-details" id="ls-overview-emotions"><summary>Подробнее об отношениях</summary>
  ${detail('Внутреннее противоречие',r?.tension)}
  ${detail('Что изменилось',diary.whatChanged)}
@@ -102,7 +110,7 @@ export async function handleHistoryAction(act){
    if(busy)return true;const ticket=++actionEpoch,id=getChatId();busy=true;errorText='';rerender();
    try{const preview=await previewHistoryImport();if(ticket===actionEpoch&&id===getChatId()){draft=preview;opened=true;}}catch(e){if(ticket===actionEpoch&&id===getChatId()){errorText=String(e?.message||e);opened=true;}}finally{busy=false;saveSettingsDebounced();}
   }else if(act==='history-manual'){
-   const r=relationshipState(chatLoveData(),chat()).record;errorText='';
+   const d=chatLoveData(),s=relationshipState(d,chat()),r=signalView(d,s.displayRecord);errorText='';
    draft={...createHistoryDraft({summary:r?.summary||'',memory:r?.memory||'',allowed:r?.allowed||'',barrier:r?.barrier||'',next:r?.next||'',tension:r?.tension||'',...diaryFields(r),inferredRelationship:r?.inferredRelationship,heartMemories:heartMemories(r),meters:{...r?.meters}}),source:'manual'};opened=true;
   }else if(act==='history-apply'){
    if(!current())throw Error('Черновик относится к другому чату');

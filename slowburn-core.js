@@ -149,7 +149,7 @@ export function compactGroupDiary(checkpoints,chat,npcs,limit=24){
   const valid=cp=>{
     if(!Number.isInteger(cp?.before)||cp.before<1||cp.before>chat.length||!Array.isArray(cp.states))return false;
     if(!keys.has(cp.before))keys.set(cp.before,groupDiaryKey(chat,cp.before));
-    return cp.contextKey===keys.get(cp.before);
+    return cp.contextKey===keys.get(cp.before)||groupBranchMatches(cp.contextKey,chat,cp.before);
   };
   for(const cp of tail)if(valid(cp))for(const e of cp.states)if(e?.state&&wanted.has(e.identity))found.add(e.identity);
   const retained=[];
@@ -162,17 +162,18 @@ export function compactGroupDiary(checkpoints,chat,npcs,limit=24){
   return [...retained,...tail];
 }
 
-export function groupDiaryStates(d,chat,npcs=d?.groupNpcs||[]){
+export function groupDiaryStates(d,chat,npcs=d?.groupNpcs||[],{display=false}={}){
   const out=new Map(),wanted=new Map(npcs.map(n=>[groupDiaryIdentity(n),n.id])),keys=new Map();
   for(const cp of (Array.isArray(d?._groupDiary)?d._groupDiary:[]).slice().reverse()){
     if(!Number.isInteger(cp?.before)||cp.before<0||cp.before>chat.length||!Array.isArray(cp.states))continue;
     if(!keys.has(cp.before))keys.set(cp.before,groupDiaryKey(chat,cp.before));
-    if(cp.contextKey!==keys.get(cp.before))continue;
+    if(cp.contextKey!==keys.get(cp.before)&&!groupBranchMatches(cp.contextKey,chat,cp.before))continue;
     for(const entry of cp.states){
       const id=wanted.get(entry?.identity);
       if(id!==undefined&&!out.has(id)&&entry.state&&typeof entry.state==='object')out.set(id,entry.state);
     }
   }
+  if(display)for(const cp of (Array.isArray(d?._groupDiary)?d._groupDiary:[]).slice().reverse())for(const entry of cp?.states||[]){const id=wanted.get(entry?.identity);if(id!==undefined&&!out.has(id)&&entry.state)out.set(id,{...entry.state,_lsStale:true});}
   return out;
 }
 // Per-chat cadence. Attempts (even failed ones) consume one window. Position
@@ -209,7 +210,7 @@ export function groupAutoCandidates(chat,npcs,after,native=false,checkpoints=[])
   // Oldest attempted hero first. This also rotates large native groups fairly.
   const recency=new Map();
   for(const cp of checkpoints||[]){
-    if(!Number.isInteger(cp?.before)||cp.before>chat.length||cp.before<1||cp.contextKey!==groupDiaryKey(chat,cp.before))continue;
+    if(!Number.isInteger(cp?.before)||cp.before>chat.length||cp.before<1||!groupBranchMatches(cp.contextKey,chat,cp.before))continue;
     for(const entry of cp.states||[])recency.set(entry.identity,Math.max(recency.get(entry.identity)||0,cp.before));
   }
   return list.filter(n=>active.has(n.id)).sort((a,b)=>(recency.get(groupDiaryIdentity(a))||0)-(recency.get(groupDiaryIdentity(b))||0)).slice(0,GROUP_DIARY_LIMIT);
@@ -231,7 +232,7 @@ function memoryOverrides(d,chat,scope){
  for(const row of rows){
    if(row?.scope!==scope||!Number.isInteger(row.index)||row.index<1||row.index>chat.length||!HEART_KINDS.includes(row.kind))continue;
    if(!keys.has(row.index))keys.set(row.index,memoryBranch(chat,row.index,scope));
-   if(row.contextKey!==keys.get(row.index))continue;
+   if(row.contextKey!==keys.get(row.index)&&!(scope==='solo'?branchMatches(row.contextKey,chat,row.index):groupBranchMatches(row.contextKey,chat,row.index)))continue;
    map.set(memoryKey(row),row);
  }
  return map;
@@ -259,7 +260,7 @@ export function changeHeartMemory(d,chat,state,scope,index,kind,action){
  const contextKey=memoryBranch(chat,index,scope),rows=Array.isArray(d._heartMemoryOverrides)?d._heartMemoryOverrides:[];
  if(action==='pin'&&!event.pinned&&events.filter(e=>e.pinned).length>=HEART_PIN_LIMIT)throw Error('Можно закрепить до 10 воспоминаний');
  const {pinned,...clean}=event;
- d._heartMemoryOverrides=rows.filter(r=>!(r.scope===scope&&r.index===index&&r.kind===kind&&r.contextKey===contextKey));
+ d._heartMemoryOverrides=rows.filter(r=>!(r.scope===scope&&r.index===index&&r.kind===kind&&(r.contextKey===contextKey||(scope==='solo'?branchMatches(r.contextKey,chat,index):groupBranchMatches(r.contextKey,chat,index)))));
  d._heartMemoryOverrides.push({scope,index,kind,contextKey,action:action==='unpin'?'keep':action,...(action==='delete'?{}:{event:clean})});
  return true;
 }
@@ -416,21 +417,27 @@ export function parseReview(raw, pace = 'slow', source = '', scale = {}) {
 
 export function reviewedRecord(msg) {
   const record = msg?.extra?.lsAutoReviews?.[msg.swipe_id ?? 0];
-  return [1,2,3].includes(record?.version) && record.text === msg.mes ? record : null;
+  return [1,2,3].includes(record?.version) && narrativeText(record.text) === narrativeText(msg.mes) ? record : null;
 }
 
 // A record belongs to the selected branch, including edits and swipes above it.
-export function branchKey(chat, before = chat.length) {
+function hashBranch(chat, before = chat.length, legacy = false) {
   let n = 2166136261;
   for (let i = 0; i < before; i++) {
-    const m = chat[i], t = JSON.stringify([m?.is_user, m?.is_system, m?.name, m?.mes, m?.swipe_id ?? 0]);
+    const m = chat[i], t = JSON.stringify([m?.is_user, m?.is_system, m?.name, legacy ? m?.mes : narrativeText(m?.mes), m?.swipe_id ?? 0]);
     for (let j = 0; j < t.length; j++) n = Math.imul(n ^ t.charCodeAt(j), 16777619);
   }
-  return before + ':' + (n >>> 0);
+  return before + ':' + (n >>> 0) + (legacy ? '' : ':v2');
 }
+// HTML bookkeeping is not a narrative edit; preserve old hashes when possible.
+export function narrativeText(text){return String(text??'').replace(/<!--[^]*?-->/g,'').trim();}
+export function branchKey(chat,before=chat.length){return hashBranch(chat,before);}
+export function legacyBranchKey(chat,before=chat.length){return hashBranch(chat,before,true);}
+export function branchMatches(key,chat,before=chat.length){return key===branchKey(chat,before)||key===legacyBranchKey(chat,before);}
+export function groupBranchMatches(key,chat,before=chat.length){return branchMatches(key,chat.slice(0,before).map(m=>({...m,name:JSON.stringify([m?.name,m?.original_avatar||''])})));}
 export function branchRecord(chat, idx) {
   const r = reviewedRecord(chat[idx]);
-  return r && (!r.contextKey || r.contextKey === branchKey(chat, idx)) ? r : null;
+  return r && (!r.contextKey || branchMatches(r.contextKey,chat,idx)) ? r : null;
 }
 export const reviewInterval = value => Math.max(5, Math.min(100, Math.round(Number(value) || 15)));
 // ── Очки следуют за шкалами ──────────────────────────────────────────────────
@@ -532,7 +539,7 @@ export function reviewSchedule(chat, before, floor = 0, interval = 15) {
   let after = floor, checkpoint = -1;
   for (let i = before - 1; i >= floor; i--) {
     const raw = reviewedRecord(chat[i]), r = raw && !raw.local ? branchRecord(chat, i) : null, a = chat[i]?.extra?.lsAutoAttempt;
-    if ((r && !r.local) || (a?.text === chat[i].mes && a.swipe === (chat[i].swipe_id ?? 0) && a.contextKey === branchKey(chat, i))) {
+    if ((r && !r.local) || (a && narrativeText(a.text) === narrativeText(chat[i].mes) && a.swipe === (chat[i].swipe_id ?? 0) && branchMatches(a.contextKey,chat,i))) {
       after = i + 1; checkpoint = i; break;
     }
   }
@@ -562,9 +569,14 @@ export function latestReview(chat, floor = 0) {
 
 export function relationshipState(d, chat, before = chat.length) {
   const b=d._autoBaseline;
-  const valid=!!b&&Number.isInteger(b.before)&&b.before<=before&&b.contextKey===branchKey(chat,b.before);
+  const valid=!!b&&Number.isInteger(b.before)&&b.before<=before&&branchMatches(b.contextKey,chat,b.before);
   const last=latestReview(chat.slice(0,before),d._autoFloor||0);
-  return {record:last?.record||(valid?b:null),source:last?'checkpoint':valid?'baseline':'none',invalidBaseline:!!b&&!valid};
+  const manual=!!b&&b.source==='manual'&&b.before<=before;
+  const record=last?.record||((valid||manual)?b:null);
+  // Stale AI records stay visible, but never feed prompts or scoring.
+  let saved=b||null;
+  for(let i=before-1;i>=Math.max(0,d._autoFloor||0);i--){const r=chat[i]?.extra?.lsAutoReviews?.[chat[i].swipe_id??0];if(r&&!r.local&&r.summary){saved=r;break;}}
+  return {record,displayRecord:record||saved,source:last?'checkpoint':valid||manual?'baseline':'none',invalidBaseline:!!b&&!valid,stale:!record&&!!saved};
 }
 
 // One-off history import: chronology and roles survive sampling, every selected
@@ -692,6 +704,9 @@ export function runDiagnosticChecks(){
  test('Раздельные эмоции',()=>{const r=parseGroupDiary(JSON.stringify({characters:[{id:'a',observed:true,summary:'A',meters:{trust:8}},{id:'b',observed:true,summary:'B',meters:{trust:2}}]}),[a,b]);return r.length===2&&r[0].state.meters.trust===8&&r[1].state.meters.trust===2&&a.score===20&&b.score===30;});
  test('Нет новых событий — нормальный результат',()=>parseGroupDiary('{"characters":[{"id":"a","observed":false}]}',[a],new Map(),.6,[],{allowNoObservation:true}).length===0);
  test('Неизвестный ID отклоняется',()=>{try{parseGroupDiary('{"characters":[{"id":"wrong","observed":false}]}',[a],new Map(),.6,[],{allowNoObservation:true});return false;}catch{return true;}});
+ test('Служебные теги не меняют отпечаток',()=>branchKey([m('Story <!-- [LS:0] -->')])===branchKey([m('Story <!-- [B:0] -->')])&&branchKey([m('Story')])!==branchKey([m('Different story')])&&branchMatches(legacyBranchKey(chat),chat));
+ test('Ручная память переживает изменение метаданных',()=>{const old=[m('Story <!-- [LS:0] -->')],now=[m('Story <!-- [B:0] -->'),m('New reply')],d={_autoBaseline:{before:1,contextKey:legacyBranchKey(old),source:'manual',summary:'Saved'}};return relationshipState(d,now).record?.summary==='Saved';});
+ test('Устаревший AI-анализ виден, но не используется',()=>{const d={_autoBaseline:{before:1,contextKey:branchKey([m('Old')]),source:'ai',summary:'Saved'}};const r=relationshipState(d,[m('New')]);return !r.record&&r.displayRecord?.summary==='Saved'&&r.stale;});
  test('Свайп отменяет старое досье',()=>{const d={groupNpcs:[a],_groupDiary:[{before:16,contextKey:groupDiaryKey(chat),states:[{identity:groupDiaryIdentity(a),state}]}]};return groupDiaryStates(d,chat).size===1&&groupDiaryStates(d,[...chat.slice(0,-1),{...chat.at(-1),swipe_id:1}]).size===0;});
  test('Цитата подтверждает событие',()=>mergeHeartMemories({},[e],[{index:1,text:chat[0].mes}]).length===1);
  test('Выдуманная цитата отклоняется',()=>mergeHeartMemories({},[e],[{index:1,text:'Other'}]).length===0);
