@@ -1,8 +1,51 @@
+import { isPulse, pulseText, pulseData, pulseHeartText } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, RELATION_TYPES, escHtml, getActiveInterp, fmtScore, getTrend } from './config.js';
+import { cfg, loveData, RELATION_TYPES, escHtml, fmtScore, getTrend, getNativeGroup, getChat, getChatId, findNativeNpc } from './config.js';
 import { tr as i18nTr } from './i18n.js';
+import { autoStage, autoStageOn } from './autostage.js';
+import { isBoutique, boutiqueSVG, playBoutique, BOUTIQUE_CSS, pulseHeartSVG } from './heart-fx.js';
+
+
+export const APPEARANCE_PALETTES = Object.freeze({
+  pastel:{rose:'#ce91a4',blue:'#91b2d0',sage:'#b5c8a9',sand:'#d5b698',muted:'#a1a8b4'},
+  dark:{rose:'#a96579',blue:'#7794b1',sage:'#849d79',sand:'#b38f70',muted:'#858c9b'},
+  classic:{rose:'#ff4466',blue:'#5b8fd6',sage:'#69d66b',sand:'#e8923a',muted:'#a1a8b4'}
+});
+export function appearancePalette(value=cfg().appearancePalette){
+  return Object.hasOwn(APPEARANCE_PALETTES,value)?value:'pastel';
+}
+export function appearanceColors(value=cfg().appearancePalette){return APPEARANCE_PALETTES[appearancePalette(value)];}
+export function applyAppearance(){
+  const c=cfg(),root=document.documentElement,p=appearancePalette();
+  root.dataset.lsPalette=p;
+  root.classList.toggle('ls-no-glow',c.widgetGlow===false);
+  root.classList.toggle('ls-hide-chat-heart',c.widgetVisible===false||!c.isEnabled);
+  root.classList.toggle('ls-hide-dashboard-heart',c.dashboardHeart===false);
+}
+export function paletteHeartColor(score,max,rt='neutral',value=cfg().appearancePalette,automatic=autoStageOn(cfg())){
+  const p=appearancePalette(value),colors=appearanceColors(p);
+  if(p==='classic'&&!automatic)return null; // original type colors in classic mode
+  if(automatic){
+    const id=autoStage(score,max).id;
+    const map={tense:'muted',meet:'blue',watch:'sage',near:'sand',trust:'rose',bond:'rose',intimate:'rose'};
+    return p==='pastel'?autoStage(score,max).color:colors[map[id]];
+  }
+  if(score<0)return colors.blue;
+  return colors[({friendship:'blue',family:'sage',platonic:'sage',rival:'sand',neutral:'muted',hostile:'blue'})[rt]||'rose'];
+}
 
 // ─── Цветовые хелперы ────────────────────────────────────────────────────────
+// A relationship's hue is independent of its numerical progress.
+// Classic retains the original relation colors; other palettes stay muted.
+export function relationshipHeartColor(type='neutral',value=cfg().appearancePalette){
+ const p=appearancePalette(value),c=appearanceColors(p);
+ if(p==='classic')return (RELATION_TYPES[type]||RELATION_TYPES.neutral).color;
+ const map={neutral:c.muted,romance:c.rose,friendship:c.blue,family:c.sage,platonic:c.sage,rival:c.sand,obsession:p==='dark'?'#98516a':'#a75b73',hostile:p==='dark'?'#607786':'#718b98',alliance:p==='dark'?'#668c92':'#8cb9bf',mentorship:c.sand,business:c.blue,unrequited:p==='dark'?'#a16e86':'#c987a0',former:p==='dark'?'#8a7482':'#b09aa3',feud:p==='dark'?'#944d59':'#ae4659',custom:c.muted};
+ return Object.hasOwn(map,type)?map[type]:c.muted;
+}
+export function storyHeartColors(score,max,type,palette=cfg().appearancePalette){
+ return {outline:relationshipHeartColor(type,palette),fill:paletteHeartColor(score,max,type,palette,true)||appearanceColors(palette).muted};
+}
 export function _h2r(hex) {
   const h = hex.replace('#','');
   return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
@@ -14,6 +57,7 @@ export function _lerpHex(a, b, t) {
 
 // ─── Цвета сердца (SVG стиль) ─────────────────────────────────────────────────
 export function heartColor(score, max, rt='neutral') {
+  const themed=paletteHeartColor(score,max,rt);if(themed)return themed;
   const _t = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
   const r  = Math.max(0, Math.min(1, Math.abs(score) / (score >= 0 ? max : 100)));
   if (score >= 0) {
@@ -27,9 +71,10 @@ export function heartColor(score, max, rt='neutral') {
   }
 }
 
-export function heartStroke(score, rt='neutral') {
+export function heartStroke(score, rt='neutral', max=loveData().maxScore||100) {
+  const themed=paletteHeartColor(score,max,rt);if(themed){const [ar,ag,ab]=_h2r(themed);return `rgba(${ar},${ag},${ab},.55)`;}
   if (score >= 0) {
-    const r = Math.max(0, Math.min(1, score / (loveData().maxScore || 100)));
+    const r = Math.max(0, Math.min(1, score / Math.max(1,max)));
     if (r < 0.15) return 'rgba(200,200,200,.35)';
     const [r1,g1,b1] = _h2r((RELATION_TYPES[rt] || RELATION_TYPES.romance).color);
     return `rgba(${r1},${g1},${b1},.5)`;
@@ -42,6 +87,7 @@ export function heartStroke(score, rt='neutral') {
 
 // ─── Цвета сердца (Blur стиль) ────────────────────────────────────────────────
 export function heartColorRgba(score, max, rt='neutral') {
+  const themed=paletteHeartColor(score,max,rt);if(themed){const [ar,ag,ab]=_h2r(themed);return `rgba(${ar},${ag},${ab},${0.15+Math.max(0,Math.min(1,Math.abs(score)/(score<0?100:Math.max(1,max))))*.85})`;}
   const t     = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
   const ratio = Math.max(0, Math.min(1, Math.abs(score) / (score >= 0 ? max : 100)));
   if (rt === 'hostile') {
@@ -62,7 +108,7 @@ export const HEART_P = 'M50,85 C50,85 8,58 8,32 C8,16 20,6 34,6 C43,6 49,11 50,1
 
 export function buildTipHTML(rt) {
   const rtInfo   = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
-  const interp   = getActiveInterp();
+  const interp   = null;
   const descText = interp?.description?.trim() || '';
   return '<div id="ls-status-tip">'
     + '<div class="ls-tip-type" style="color:' + rtInfo.color + ';">' + escHtml(i18nTr(rtInfo.label)) + '</div>'
@@ -72,7 +118,7 @@ export function buildTipHTML(rt) {
 
 export function buildHeartSVG(score, max, rt='neutral') {
   const isNeg = score < 0;
-  const col = heartColor(score, max, rt), stroke = heartStroke(score, rt);
+  const col = heartColor(score, max, rt), stroke = heartStroke(score, rt, max);
   let fillY, fillH, tr = '';
   if (!isNeg) {
     const r = Math.max(0, Math.min(1, score / max));
@@ -105,7 +151,7 @@ export function buildBlurHeart(score, max, rt='neutral') {
   const sz     = cfg().widgetSize || 64;
   const blur   = Math.max(3, Math.min(7, Math.round(sz * 0.06)));
   const tr     = shouldFlip ? ` transform="rotate(180,50,46)"` : '';
-  const interp = getActiveInterp();
+  const interp = null;
   const descText = interp?.description?.trim() || '';
   return `<div class="ls-heart-wrap">
     <div class="ls-heart-blur" style="filter:blur(${blur}px)">
@@ -133,37 +179,86 @@ export function applyWidgetSize(sz) {
 
 export function clamp(val, lo, hi) { return Math.max(lo, Math.min(hi, val)); }
 
-export function updateWidgetGlow(rt, isNeg) {
-  const c = cfg(), d = loveData();
-  let r, g, b;
-  if (isNeg) { [r,g,b] = [60,220,60]; }
-  else { [r,g,b] = _h2r((RELATION_TYPES[rt] || RELATION_TYPES.neutral).color); }
-  // Hardcore: тепло проявляется только с ростом счёта — внизу холодная сталь
-  if (c.hardcoreMode && !isNeg) {
-    const ratio = Math.max(0, Math.min(1, (d.score || 0) / (d.maxScore || 100)));
-    const steel = [120, 130, 150];
-    r = Math.round(steel[0] + (r - steel[0]) * ratio);
-    g = Math.round(steel[1] + (g - steel[1]) * ratio);
-    b = Math.round(steel[2] + (b - steel[2]) * ratio);
+// A native group has no shared romantic score. Display the last identifiable speaker.
+export function widgetRelationshipView(d=loveData(),group=getNativeGroup(),chat=getChat()){
+  const npcs=d.groupNpcs||[];
+  if(!group){
+    // A single card needs no redundant label. With tracked NPCs, identify the
+    // main card by its actual name, not a generic placeholder.
+    if(!cfg().groupMode||!npcs.some(n=>typeof n?.name==='string'&&n.name.trim()))return {data:d,label:''};
+    let name='';
+    try{
+      const ctx=SillyTavern.getContext(), id=ctx.characterId;
+      if(id!=null&&id!=='')name=String(ctx.characters?.[id]?.name||'').trim();
+    }catch{}
+    return {data:d,label:name};
   }
+  const members=group.members||[];
+  let npc=null;
+  for(let i=chat.length-1;i>=0&&!npc;i--){
+    const m=chat[i];if(!m||m.is_user||m.is_system)continue;
+    npc=findNativeNpc(npcs,members,m.name,m.original_avatar);
+  }
+  if(!npc){for(const m of members){npc=findNativeNpc(npcs,members,m.name,m.avatar);if(npc)break;}}
+  if(!npc)return {data:{score:0,maxScore:Math.max(1,d.maxScore||100),relationType:'neutral',scoreLog:[]},label:'Группа',empty:true};
+  return {data:{...npc,scoreLog:(d.scoreLog||[]).filter(e=>String(e.npcId)===String(npc.id)).map(({npcId,...e})=>e)},label:members.length>1?(npc.name||'Персонаж'):''};
+}
+export function updateWidgetGlow(rt, isNeg, d=widgetRelationshipView().data) {
+  const c = cfg();
+  if(c.widgetGlow===false){document.documentElement.style.setProperty('--ls-glow','none');document.documentElement.style.setProperty('--ls-hover-glow','none');return;}
+  let r, g, b;
+  const themed=paletteHeartColor(d.score,d.maxScore||100,rt);
+  if(themed){[r,g,b]=_h2r(themed);}
+  else if (isNeg) { [r,g,b] = [60,220,60]; }
+  else { [r,g,b] = _h2r((RELATION_TYPES[rt] || RELATION_TYPES.neutral).color); }
   document.documentElement.style.setProperty('--ls-glow',       `drop-shadow(0 4px 14px rgba(${r},${g},${b},.3))`);
   document.documentElement.style.setProperty('--ls-hover-glow', `drop-shadow(0 6px 22px rgba(${r},${g},${b},.55))`);
 }
 
+const rendered=new WeakMap();
+const played=new WeakMap();
+export function renderBoutique(style,d,id='widget'){
+ if(isPulse(d)){const p=pulseData(d);return pulseHeartSVG(style,p,appearanceColors()[p.color],relationshipHeartColor(d.relationType),id);}
+ return boutiqueSVG(style,d.score,d.maxScore,heartColor(d.score,d.maxScore,d.relationType),{id,display:fmtScore(d.score),water:cfg().heartFx!==false&&cfg().heartFxWater===true});
+}
+export function playWidgetFx(before,after,{special=false,npcId=null,msg=null}={}){
+ const c=cfg(),w=document.getElementById('ls-widget');
+ if(!isBoutique(c.heartStyle)||!c.isEnabled||c.widgetVisible===false||!w)return false;
+ const view=widgetRelationshipView();if(view.empty||(npcId!=null&&String(view.data.id)!==String(npcId))||(npcId==null&&getNativeGroup()))return false;
+ if(msg){const key=JSON.stringify([getChatId(),msg.swipe_id??0,msg.mes,npcId,special,before,after]);const seen=played.get(msg)||new Set();if(seen.has(key))return false;seen.add(key);played.set(msg,seen);}
+ return playBoutique(w.querySelector('.ls-bt'),{before,after,max:view.data.maxScore,special,settings:c,format:fmtScore});
+}
 export function _renderWidgetContent(w) {
   if (!w) return;
-  const d = loveData(), c = cfg();
+  const view=widgetRelationshipView(), d=view.data, c=cfg();
+  applyAppearance();
   const style = c.heartStyle || 'svg';
-  if (style === 'blur') {
+  const signature=JSON.stringify([getChatId(),style,d.id,d.score,d.maxScore,d.relationType,view.label,view.empty,c.appearancePalette,c.heartFx,c.heartFxWater,c.showTrend,getTrend(d),c.widgetSize,d._livingMode,d._livingPulse]);
+  if(isBoutique(style)&&rendered.get(w)===signature&&w.querySelector('.ls-bt')){updateWidgetGlow(d.relationType||'neutral',d.score<0,d);return;}
+  rendered.set(w,signature);
+  if(isBoutique(style)){
+    if(!document.getElementById('ls-boutique-css')&&!document.getElementById('ls-styles')){const css=document.createElement('style');css.id='ls-boutique-css';css.textContent=BOUTIQUE_CSS;document.head.appendChild(css);}
+    w.innerHTML=renderBoutique(style,d)+buildTipHTML(d.relationType||'neutral');
+    updateWidgetGlow(d.relationType||'neutral',d.score<0,d);
+  } else if(isPulse(d)){
+    const p=pulseData(d);w.innerHTML=pulseHeartSVG(style,p,appearanceColors()[p.color],relationshipHeartColor(d.relationType),'widget')+buildTipHTML(d.relationType||'neutral');updateWidgetGlow(d.relationType||'neutral',false,d);
+  } else if (style === 'blur') {
     w.innerHTML = buildBlurHeart(d.score, d.maxScore, d.relationType || 'neutral');
     w.style.filter = '';
+    updateWidgetGlow(d.relationType||'neutral',d.score<0,d);
   } else {
     w.innerHTML = buildHeartSVG(d.score, d.maxScore, d.relationType || 'neutral');
-    updateWidgetGlow(d.relationType || 'neutral', d.score < 0);
+    updateWidgetGlow(d.relationType || 'neutral', d.score < 0,d);
   }
+  if(isPulse(d)){const num=w.querySelector('#ls-score-main,.ls-heart-num');if(num)num.textContent=pulseHeartText(d);const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='';}
+  if(view.label){
+    const label=document.createElement('span');label.className='ls-widget-character';label.textContent=view.label;w.appendChild(label);
+    w.setAttribute('aria-label',view.empty?'Группа: пока нет данных':view.label+' '+(isPulse(d)?'пульс '+pulseText(d):fmtScore(d.score)+' / '+d.maxScore));
+  }else w.setAttribute('aria-label',isPulse(d)?'Пульс '+pulseText(d):'Love Score '+fmtScore(d.score)+' / '+d.maxScore);
+  if(view.empty){const n=w.querySelector('#ls-score-main,.ls-heart-num');if(n)n.textContent='—';const den=w.querySelector('#ls-score-denom,.ls-heart-denom');if(den)den.textContent='';}
   // Стрелка направления (тренд последних изменений)
-  if (c.showTrend) {
-    const tr = getTrend(d);
+  if (c.showTrend!==false) {
+    const tr = isPulse(d)?pulseData(d).history.at(-1)?.delta||null:getTrend(d);
     if (tr !== null) w.appendChild(buildTrendArrow(tr, c.widgetSize || 64));
   }
 }
@@ -264,13 +359,13 @@ function bindViewportGuard() {
 export function createWidget(onActivate) {
   if (typeof onActivate === 'function') _onActivate = onActivate;
   if (document.getElementById('ls-widget') || !document.body) return;
-  const d = loveData(), c = cfg();
+  const d = widgetRelationshipView().data, c = cfg();
   const w = document.createElement('div'); w.id = 'ls-widget';
-  w.style.display = c.isEnabled ? 'block' : 'none';
+  w.style.setProperty('display',c.isEnabled&&c.widgetVisible!==false?'block':'none','important');
   _renderWidgetContent(w);
   document.body.appendChild(w);
   const sz = c.widgetSize || 64; applyWidgetSize(sz);
-  updateWidgetGlow(d.relationType || 'neutral', d.score < 0);
+  updateWidgetGlow(d.relationType || 'neutral', d.score < 0,d);
   applySavedPos(w, sz);
   makeDraggable(w, _onActivate);
   bindViewportGuard();
@@ -280,20 +375,25 @@ export function refreshWidget() {
   const c = cfg();
   let w = document.getElementById('ls-widget');
   if (!w) { createWidget(); w = document.getElementById('ls-widget'); if (!w) return; }  // виджет снесло из DOM — вернуть
-  w.style.display = c.isEnabled ? 'block' : 'none';
+  w.style.setProperty('display',c.isEnabled&&c.widgetVisible!==false?'block':'none','important');
   _renderWidgetContent(w);
+  applyWidgetSize(c.widgetSize||64);
+  applySavedPos(w,c.widgetSize||64);
 }
 
 export function pulseWidget() {
-  const w = document.getElementById('ls-widget'); if (!w) return;
+  if(isBoutique(cfg().heartStyle))return;
+  const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-beat');
   w.addEventListener('animationend', () => w.classList.remove('ls-beat'), { once: true });
 }
 
 export function flipWidget() {
-  const w = document.getElementById('ls-widget'); if (!w) return;
+  if(isBoutique(cfg().heartStyle))return;
+  const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-flip');
   w.addEventListener('animationend', () => { w.classList.remove('ls-flip'); refreshWidget(); }, { once: true });
 }
+

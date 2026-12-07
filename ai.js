@@ -1,7 +1,6 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, addToLog, reanchorSnapshots } from './config.js';
-import { _h2r }        from './heart.js';
-import { autoSnapshot } from './state.js';
+import { cfg, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, reanchorSnapshots, getChatId } from './config.js';
+import { appearanceColors, _h2r, refreshWidget }        from './heart.js';
 import { updatePromptInjection } from './prompt.js';
 
 // ─── Персонаж ─────────────────────────────────────────────────────────────────
@@ -60,402 +59,56 @@ export function getSelectedProfile() {
 export function isApiConfigured() { return !!getSelectedProfile(); }
 export function apiConfigError() { return getSelectedProfile() ? '' : 'Выбери профиль подключения'; }
 
-async function callLLM({ system, user, temperature = 0.7, maxTokens = 1000 }) {
+const FIGURE_RULE = 'Use FIGURE SPACE (U+2007) between words inside the string values only. Keep JSON keys, separators, numbers and structure unchanged.';
+const PREAMBLES = ['Sure.', 'Sure,', 'Okay.', 'Okay,', 'Understood.', 'Understood,', 'Here is the result:', "Here's the result:", 'Here is the output:', "Here's the output:", 'The result is:', 'Конечно.', 'Хорошо.', 'Вот результат:'];
+const _noPrefill = new Set();   // профили, которые не принимают финальное сообщение ассистента
+function rootMsg(e) { let cur = e, m = '', n = 0; while (cur && n++ < 6) { m = String(cur?.message || cur) || m; cur = cur?.cause; } return m; }
+function stripPreamble(t) {
+  let out = String(t || '').trimStart(), ch = true;
+  while (ch) { ch = false; for (const p of PREAMBLES) if (out.toLowerCase().startsWith(p.toLowerCase())) { out = out.slice(p.length).trimStart(); ch = true; } }
+  return out;
+}
+// prefill: начало ответа (последнее сообщение ассистента); figureSpaces: просить U+2007 между словами;
+// noThink: просить не рассуждать (подсказка в промпте + reasoning_effort «min», который таверна переводит под провайдера).
+// Возвращает всегда полный текст (prefill + продолжение). Если провайдер отвергает префилл или reasoning_effort,
+// запрос повторяется без него, и для этого профиля параметр больше не шлётся.
+const _noEffort = new Set();
+const NO_THINK_RULE = 'Do not use extended reasoning. Answer immediately with the JSON object only.';
+export async function callLLM({ system, user, temperature = 0.7, maxTokens = 1000, includePreset = true, prefill = '', figureSpaces = false, noThink = false }) {
   const err = apiConfigError(); if (err) throw new Error(err);
   const svc = SillyTavern?.getContext?.()?.ConnectionManagerRequestService;
   if (!svc?.sendRequest) throw new Error('Connection Manager недоступен — включи расширение Connection Manager или обнови таверну');
-  const messages = [{ role:'system', content:system }, { role:'user', content:user }];
-  const res = await svc.sendRequest(getSelectedProfile().id, messages, maxTokens, { stream:false, extractData:true, includePreset:true, includeInstruct:false }, { temperature });
-  const text = typeof res === 'string' ? res : (res?.content ?? '');
-  if (!String(text).trim()) throw new Error('ИИ вернул пустой ответ');
-  return String(text);
-}
-
-export function getScopeFromUI() {
-  const el = id => document.getElementById(id);
-  return {
-    changes:        el('ls-scope-changes')?.checked        ?? true,
-    positiveRanges: el('ls-scope-pos-ranges')?.checked     ?? true,
-    negativeRanges: el('ls-scope-neg-ranges')?.checked     ?? true,
-    milestones:     el('ls-scope-milestones')?.checked     ?? true,
-    suggestedMax:   el('ls-scope-max')?.checked            ?? true
+  const id = getSelectedProfile().id;
+  const sys = system + (figureSpaces ? '\n\n' + FIGURE_RULE : '') + (noThink ? '\n\n' + NO_THINK_RULE : '');
+  let usePf = !!prefill && !_noPrefill.has(id), useEff = !!noThink && !_noEffort.has(id);
+  const send = async () => {
+    const messages = [{ role:'system', content:sys }, { role:'user', content:user }];
+    if (usePf) messages.push({ role:'assistant', content:prefill });
+    const payload = { temperature }; if (useEff) payload.reasoning_effort = 'min';
+    const res = await svc.sendRequest(id, messages, maxTokens, { stream:false, extractData:true, includePreset, includeInstruct:false }, payload);
+    return typeof res === 'string' ? res : (res?.content ?? '');
   };
-}
-
-// ─── AI генерация ─────────────────────────────────────────────────────────────
-export async function generateLoveScoreWithAI(charCard, scope, chatHistory='', opts={}) {
-  const c = cfg();
-  const d = loveData(), maxScore = d.maxScore || 100;
-  // Верхняя граница для генерации СОБЫТИЙ (может быть больше maxScore — события можно тянуть выше)
-  const msMax = Math.max(1, parseInt(opts.milestoneMax) || maxScore);
-  const msCount = parseInt(opts.milestoneCount) || 0;
-  const targetRt = (opts.relationType && opts.relationType !== 'neutral' && RELATION_TYPES[opts.relationType]) ? opts.relationType : null;
-  const lang = c.genLang || 'ru', langLabel = lang === 'ru' ? 'Russian' : 'English';
-  const userNotes = (c.genUserNotes || '').trim();
-  const systemMsg = 'You are configuring a Love Score system for a text-based RPG. Reply with ONLY valid JSON — no explanations, no markdown, no code blocks.';
-  const wantChanges = scope.changes, wantPosRange = scope.positiveRanges, wantNegRange = scope.negativeRanges, wantMs = scope.milestones, wantMax = scope.suggestedMax;
-  let schemaLines = ['{'];
-  if (wantMax)                        schemaLines.push('  "suggestedMax": '+maxScore+',');
-  if (wantChanges)                    schemaLines.push('  "changes": [{"delta": 2, "text": "..."},{"delta": -10, "text": "..."}],');
-  if (wantPosRange || wantNegRange) {
-    const ex = [];
-    if (wantNegRange) ex.push('{"min": -100, "max": -1, "text": "..."}');
-    if (wantPosRange) ex.push('{"min": 0, "max": 20, "text": "..."}');
-    schemaLines.push('  "ranges": ['+ex.join(',')+'],');
-  }
-  if (wantMs) schemaLines.push('  "milestones": [{"threshold": 15, "text": "..."}]');
-  schemaLines.push('}');
-  let rulesLines = ['RULES:'];
-  if (wantChanges)  rulesLines.push('- changes: at least 6 items with varied positive and negative deltas');
-  if (wantNegRange) rulesLines.push('- negative ranges (min:'+MIN_SCORE+' to max:-1): describe hostility, hatred, fear — no gaps');
-  if (wantNegRange && c.coldStartEnabled) rulesLines.push('- COLD START is active (chats begin at '+(c.coldStartScore ?? -30)+'): frame the upper negative range (near 0) as a wary, guarded stranger — initial distrust and emotional distance, NOT hatred. Reserve real hostility for the deepest negative values.');
-  if (wantPosRange) rulesLines.push('- positive ranges (min:0 to max:'+maxScore+'): describe attraction and love — no gaps');
-  if (wantMs) {
-    rulesLines.push('- milestones: '+(msCount>0 ? 'EXACTLY '+msCount : 'at least 6')+' POSITIVE thresholds only, ordered ascending by threshold.');
-    rulesLines.push('- milestone thresholds MUST be spread evenly across the FULL range from low values (around 10-20) all the way up to '+msMax+'. Do NOT cluster them only at the bottom — include several late-game events in the upper half, and 1-2 climactic events near '+msMax+'. Deeper bonds unlock bigger, rarer events.');
-  }
-  if (wantMax)      rulesLines.push('- suggestedMax: suggest higher max (200-300) for cold/distant characters');
-  if (targetRt) {
-    const rt = RELATION_TYPES[targetRt];
-    rulesLines.push('', 'TARGET RELATIONSHIP TYPE: '+rt.label+'.', 'Behavioral guide for this type: '+rt.genGuide,
-      'CRITICAL: Every change rule, range description and milestone MUST embody THIS specific dynamic and its behavioral patterns. The result must read clearly DIFFERENT from generic affection — match the tone and patterns above precisely, not a neutral "they like you more" arc.');
-  }
-  rulesLines.push('- All text in '+langLabel);
-  if (userNotes)    rulesLines.push('', 'SPECIAL USER INSTRUCTIONS (priority):', userNotes);
-  const omitNote = (!wantChanges||!wantPosRange||!wantNegRange||!wantMs) ? 'NOTE: Only generate the fields listed in the schema.' : '';
-  const hasHistory = chatHistory.trim().length > 0;
-  const userMsg = [
-    hasHistory ? 'Analyze the character card AND the real chat history to generate accurate love score rules.' : 'Analyze the character card and generate love score rules.',
-    'Score range: '+MIN_SCORE+' to '+maxScore+'. Negative = hostility/hatred. Positive = love/affection.',
-    '', 'CHARACTER CARD:', charCard, '',
-    ...(hasHistory ? ['RECENT CHAT HISTORY (use this to ground all descriptions in the real dynamic):', chatHistory, ''] : []),
-    ...(hasHistory ? ['IMPORTANT: Base all change descriptions, ranges and milestones on what actually happens in this chat.'] : []),
-    omitNote,
-    'Reply with STRICTLY valid JSON matching this schema exactly:', ...schemaLines, '',
-    ...rulesLines
-  ].filter(Boolean).join('\n');
-  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.7, maxTokens:2800 });
-}
-
-export function parseAIResponse(raw) {
-  try {
-    let cleaned = raw.replace(/^```[\w]*\n?/gm,'').replace(/```$/gm,'').trim();
-    const _js = cleaned.indexOf('{'), _je = cleaned.lastIndexOf('}');
-    if (_js !== -1 && _je > _js) cleaned = cleaned.slice(_js, _je+1);
-    const p = JSON.parse(cleaned);
-    const changes    = (p.changes    || []).filter(x => typeof x.delta === 'number' && x.text).map(x => ({ delta:x.delta, description:String(x.text).trim() }));
-    const ranges     = (p.ranges     || []).filter(x => typeof x.min === 'number' && typeof x.max === 'number' && x.text).map(x => ({ min:x.min, max:x.max, description:String(x.text).trim() }));
-    const milestones = (p.milestones || []).filter(x => typeof x.threshold === 'number' && x.text).sort((a,b) => a.threshold-b.threshold).map(x => ({ threshold:x.threshold, description:String(x.text).trim(), done:false }));
-    return { changes, ranges, milestones, suggestedMax: p.suggestedMax || null, ok:true };
-  } catch { return { changes:[], ranges:[], milestones:[], suggestedMax:null, ok:false }; }
-}
-
-export function getChatHistory(n) {
-  try {
-    const ctx = SillyTavern?.getContext?.();
-    if (!ctx?.chat?.length) return '';
-    const msgs = n > 0 ? ctx.chat.slice(-n) : ctx.chat;
-    const charName = getCurrentCharacterCard()?.name || 'Персонаж';
-    return msgs.map(m => { const who = m.is_user ? 'Игрок' : charName; return who+': '+(m.mes||'').trim().slice(0,500); }).join('\n\n');
-  } catch { return ''; }
-}
-
-// ─── AI анализ ────────────────────────────────────────────────────────────────
-export async function analyzeWithAI(charCard, chatHistory) {
-  const c = cfg();
-  const d = loveData(), lang = c.genLang === 'ru';
-  const systemMsg = 'You are an expert analyst for a text-based RPG relationship tracker. Reply ONLY with valid JSON, no markdown.';
-  const userMsg = [
-    'Analyze the relationship between the player and the character based on the chat history.',
-    'Current love score: '+d.score+' (range: '+MIN_SCORE+' to '+d.maxScore+'). Negative=hostility, positive=affection.',
-    '', 'CHARACTER CARD:', charCard, '', 'RECENT CHAT HISTORY:', chatHistory, '',
-    'Reply in '+(lang?'Russian':'English')+' with STRICTLY valid JSON:',
-    '{"suggestedScore":<integer>,"relationType":"<one of: romance|friendship|family|obsession|rival|platonic>","analysis":"<2-3 sentences>","reasoning":"<why this score>"}',
-    'RULES: suggestedScore must be integer between '+MIN_SCORE+' and '+d.maxScore+'.',
-  ].join('\n');
-  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.5, maxTokens:600 });
-}
-
-export function parseAnalyzeResponse(raw) {
-  try {
-    const cleaned = raw.replace(/```json\n?/gm,'').replace(/```\n?/gm,'').trim();
-    const p = JSON.parse(cleaned);
-    const validRT = Object.keys(RELATION_TYPES);
-    return { suggestedScore: typeof p.suggestedScore === 'number' ? Math.round(p.suggestedScore) : null, relationType: validRT.includes(p.relationType) ? p.relationType : null, analysis: String(p.analysis||''), reasoning: String(p.reasoning||''), ok:true };
-  } catch { return { suggestedScore:null, analysis:'', reasoning:'', ok:false }; }
-}
-
-// ─── Авто-регенерация ─────────────────────────────────────────────────────────
-export function showAutoRegenStatus(text) {
-  const box = document.getElementById('ls-autosuggest-result'); if (!box) return;
-  box.style.display = 'block';
-  box.innerHTML = '<div class="ls-as-title"><i class="fa-solid fa-rotate"></i>&nbsp;Авто-регенерация <button id="ls-as-close" class="menu_button ls-del-btn" style="float:right">✕</button></div>'
-    + '<div style="font-size:12px;line-height:1.6;">'+text+'</div>';
-  document.getElementById('ls-as-close')?.addEventListener('click', () => { box.style.display = 'none'; });
-}
-
-export async function autoRegenAll(syncUI) {
-  const c = cfg();
-  if (!isApiConfigured()) {
-    toast('warning', '💫 Авто-реген: настрой API (профиль или Endpoint + API Key) в настройках AI');
-    showAutoRegenStatus('⚠️ Не настроен API — выбери профиль или укажи Endpoint и API Key во вкладке «AI генерация»');
-    return;
-  }
-  const allScope = { changes:true, positiveRanges:true, negativeRanges:true, milestones:true, suggestedMax:true };
-  const msgN    = Math.max(0, parseInt(c.chatAnalysisMsgCount ?? 20));
-  const history = msgN > 0 ? getChatHistory(msgN) : '';
-  const useCard = c.genUseCard !== false;
-  const lbText  = getLorebookTextForGen();
-  const hasLb   = lbText.trim().length > 0;
-  if (!useCard && !hasLb) {
-    toast('warning', '💫 Авто-реген: нет источника данных — включи карточку или выбери лорбук в AI');
-    showAutoRegenStatus('⚠️ Нет источника — включи карточку персонажа или выбери записи лорбука');
-    return;
-  }
-  let cardText = '';
-  if (useCard) { const char = getCurrentCharacterCard(); if (char) { const ct = buildCharacterCardText(char); if (ct.trim()) cardText += ct; } }
-  if (hasLb)  { if (cardText.trim()) cardText += '\n\n═══ LOREBOOK ═══\n\n'; cardText += lbText; }
-  if (!cardText.trim()) {
-    toast('warning', '💫 Авто-реген: карточка персонажа пустая');
-    showAutoRegenStatus('⚠️ Карточка персонажа пустая — открой чат с персонажем');
-    return;
-  }
-  toast('info', '💫 Авто-реген: обновляю правила...');
-  showAutoRegenStatus('⏳ Авто-обновление правил...');
-  try {
-    autoSnapshot('Авто-реген');
-    const raw    = await generateLoveScoreWithAI(cardText, allScope, history);
-    const parsed = parseAIResponse(raw);
-    if (!parsed.ok) { showAutoRegenStatus('⚠️ Не удалось разобрать ответ AI — попробуй снова'); toast('error', '💫 Авто-реген: ошибка разбора ответа AI'); return; }
-    const d = loveData(); let updatedParts = [];
-    if (parsed.changes.length)    { d.scoreChanges = parsed.changes; updatedParts.push('правил: '+parsed.changes.length); }
-    if (parsed.ranges.length)     { d.scaleInterpretations = parsed.ranges; updatedParts.push('диапазонов: '+parsed.ranges.length); }
-    if (parsed.milestones.length) { d.milestones = parsed.milestones; updatedParts.push('событий: '+parsed.milestones.length); }
-    if (parsed.suggestedMax && parsed.suggestedMax !== d.maxScore) { d.maxScore = parsed.suggestedMax; c.maxScore = parsed.suggestedMax; updatedParts.push('макс: '+parsed.suggestedMax); }
-    saveSettingsDebounced(); updatePromptInjection(); if (syncUI) syncUI();
-    const srcParts = [];
-    if (useCard && cardText.trim()) { try { srcParts.push(getCurrentCharacterCard()?.name || 'персонаж'); } catch {} }
-    if (hasLb) srcParts.push(_getValidLbIds().length+' запис. лорбука');
-    const summary = updatedParts.length ? ' ('+updatedParts.join(', ')+')' : '';
-    showAutoRegenStatus('✅ Правила обновлены: '+escHtml(srcParts.join(' + '))+escHtml(summary));
-    toast('success', '💫 Авто-реген: правила обновлены'+summary);
-  } catch(e) {
-    showAutoRegenStatus('⚠️ Ошибка авто-регена: '+e.message);
-    toast('error', '💫 Авто-реген: '+e.message.slice(0,80));
-  }
-}
-
-export async function onAnalyzeClick(syncUI, renderScoreLog, renderMilestones) {
-  const btn = document.getElementById('ls-analyze-btn'), status = document.getElementById('ls-analyze-status'), result = document.getElementById('ls-analyze-result');
-  if (!btn || !status) return;
-  btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Анализирую...';
-  status.textContent = 'Запрос к API...'; if (result) result.style.display = 'none';
-  try {
-    const useCard = cfg().genUseCard !== false;
-    const lbText  = getLorebookTextForGen();
-    const hasLb   = lbText.trim().length > 0;
-    if (!useCard && !hasLb) { status.textContent = 'Выбери хотя бы один источник (карточка или лорбук).'; return; }
-    let cardText = '';
-    if (useCard) { const char = getCurrentCharacterCard(); if (char) { const ct = buildCharacterCardText(char); if (ct.trim()) cardText += ct; } }
-    if (hasLb)   { if (cardText.trim()) cardText += '\n\n═══ LOREBOOK ═══\n\n'; cardText += lbText; }
-    if (!cardText.trim()) { status.textContent = 'Нет данных для анализа.'; return; }
-    const n = parseInt(cfg().chatAnalysisMsgCount ?? 20);
-    const history = getChatHistory(n); if (!history.trim()) { status.textContent = 'Нет сообщений в чате.'; return; }
-    status.textContent = 'Анализирую '+n+' сообщений...';
-    const raw    = await analyzeWithAI(cardText, history);
-    const parsed = parseAnalyzeResponse(raw);
-    if (!parsed.ok || parsed.suggestedScore === null) { status.textContent = raw.slice(0,150); return; }
-    status.textContent = '';
-    if (result) {
-      const d = loveData(), diff = parsed.suggestedScore - d.score, diffStr = diff > 0 ? '+'+diff : String(diff);
-      const _rtInfo = parsed.relationType ? RELATION_TYPES[parsed.relationType] : null;
-      result.style.display = 'block';
-      result.innerHTML =
-        '<div class="ls-analyze-score">Рекомендуемый счёт: <strong>'+parsed.suggestedScore+'</strong>'
-        +'<span style="opacity:.5;font-size:11px;margin-left:6px">(сейчас '+d.score+', '+(diff!==0?diffStr:'без изменений')+')</span></div>'
-        +(_rtInfo ? '<div class="ls-analyze-reltype">'
-          +'<span style="color:'+_rtInfo.color+';font-size:16px;"><i class="fa-solid '+(_rtInfo.icon||'fa-heart')+'"></i></span>'
-          +'<span style="font-size:12px;margin-left:6px;opacity:.8;">'+escHtml(_rtInfo.label)+'</span>'
-          +'<button class="menu_button" data-rt="'+parsed.relationType+'" id="ls-rt-confirm-btn" style="margin-left:8px;padding:2px 8px;font-size:11px;">Применить тип</button>'
-          +'</div>' : '')
-        +(parsed.analysis  ? '<div class="ls-analyze-text">'+escHtml(parsed.analysis)+'</div>'   : '')
-        +(parsed.reasoning ? '<div class="ls-analyze-reason">'+escHtml(parsed.reasoning)+'</div>' : '')
-        +'<button id="ls-analyze-apply" class="menu_button" style="margin-top:8px;width:100%"><i class="fa-solid fa-check"></i> Применить счёт '+parsed.suggestedScore+'</button>';
-      document.getElementById('ls-rt-confirm-btn')?.addEventListener('click', function() {
-        const d = loveData();
-        d.relationType = this.dataset.rt || 'neutral';
-        reanchorSnapshots(d, { relationType: d.relationType });
-        saveSettingsDebounced(); if (syncUI) syncUI();
-        toast('success', 'Тип: '+(RELATION_TYPES[this.dataset.rt]?.label || ''));
-      });
-      document.getElementById('ls-analyze-apply')?.addEventListener('click', () => {
-        const d = loveData(), prev = d.score;
-        d.score = Math.max(MIN_SCORE, Math.min(parsed.suggestedScore, d.maxScore));
-        const delta = d.score - prev;
-        if (delta !== 0) { addToLog(d, delta, 'AI анализ чата', true); reanchorSnapshots(d, { score: delta }); }
-        saveSettingsDebounced(); updatePromptInjection(); if (syncUI) syncUI(); if (renderScoreLog) renderScoreLog();
-        toast('success', 'Счёт установлен: '+d.score);
-      });
+  const BLOCK = /(prohibited|moderation|safety|policy|blocked|content filter)/i;
+  let text, sentWithPf = usePf, tries = 0;
+  for (let attempt = 0; ; attempt++) {  tries = attempt;
+    sentWithPf = usePf;
+    try { text = await send(); break; }
+    catch (e) {
+      const root = rootMsg(e);
+      if (attempt >= 2 || BLOCK.test(root)) throw e;
+      if (usePf && /(assistant|message|messages|role|alternat|last\s+message|prefill|conversation|model\s+turn|ending with a model|turn are not supported)/i.test(root)) { _noPrefill.add(id); usePf = false; continue; }
+      if (useEff && /(reasoning|thinking|effort|unsupported|unrecognized|unknown|invalid)/i.test(root)) { _noEffort.add(id); useEff = false; continue; }
+      throw e;
     }
-    toast('success', 'Анализ готов → '+parsed.suggestedScore);
-  } catch(e) { status.textContent = e.message; toast('error', e.message); }
-  finally { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-chart-line"></i> Анализировать чат'; }
-}
-
-export async function onGenerateClick(syncUI) {
-  const btn = document.getElementById('ls-gen-btn'), status = document.getElementById('ls-gen-status');
-  if (!btn || !status) return;
-  btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Генерирую...'; status.textContent = 'Обращаюсь к API...';
-  try {
-    const scope = getScopeFromUI();
-    if (!scope.changes && !scope.positiveRanges && !scope.negativeRanges && !scope.milestones) { status.textContent = 'Выбери хотя бы одну секцию.'; return; }
-    autoSnapshot('До генерации');
-    const useCard = cfg().genUseCard !== false;
-    const lbText  = getLorebookTextForGen();
-    const hasLb   = lbText.trim().length > 0;
-    if (!useCard && !hasLb) { status.textContent = 'Выбери хотя бы один источник (карточка или лорбук).'; return; }
-    let cardText = '', sourceNames = [];
-    if (useCard) { const char = getCurrentCharacterCard(); if (char) { const ct = buildCharacterCardText(char); if (ct.trim()) { cardText += ct; sourceNames.push(char.name || 'персонаж'); } } }
-    if (hasLb)   { if (cardText.trim()) cardText += '\n\n═══ LOREBOOK ═══\n\n'; cardText += lbText; sourceNames.push(_getValidLbIds().length+' запис. лорбука'); }
-    if (!cardText.trim()) { status.textContent = 'Нет данных для генерации.'; return; }
-    const _genMsgN   = parseInt(cfg().chatAnalysisMsgCount ?? 0);
-    const _genHistory = _genMsgN > 0 ? getChatHistory(_genMsgN) : '';
-    const _genRt = document.getElementById('ls-gen-reltype')?.value || loveData().relationType || '';
-    status.textContent = _genHistory ? 'Читаю '+_genMsgN+' сообщ. + источник...' : 'Читаю источник...';
-    const raw    = await generateLoveScoreWithAI(cardText, scope, _genHistory, { relationType: _genRt });
-    const parsed = parseAIResponse(raw);
-    if (!parsed.ok) { status.textContent = 'Ошибка разбора: '+raw.slice(0,120); return; }
-    const d = loveData();
-    if (parsed.changes.length > 0 && scope.changes) d.scoreChanges = parsed.changes;
-    if (parsed.ranges.length > 0 && (scope.positiveRanges || scope.negativeRanges)) {
-      if (scope.positiveRanges && scope.negativeRanges) d.scaleInterpretations = parsed.ranges;
-      else if (scope.positiveRanges) d.scaleInterpretations = [...d.scaleInterpretations.filter(x=>x.max<0), ...parsed.ranges.filter(x=>x.min>=0)];
-      else d.scaleInterpretations = [...parsed.ranges.filter(x=>x.max<0), ...d.scaleInterpretations.filter(x=>x.min>=0)];
-    }
-    if (parsed.milestones?.length > 0 && scope.milestones) d.milestones = parsed.milestones;
-    if (parsed.suggestedMax && scope.suggestedMax && parsed.suggestedMax !== d.maxScore) { d.maxScore = parsed.suggestedMax; cfg().maxScore = parsed.suggestedMax; toast('info', 'Максимум изменён на '+parsed.suggestedMax); }
-    saveSettingsDebounced(); updatePromptInjection(); if (syncUI) syncUI();
-    status.textContent = 'Готово. Правил: '+parsed.changes.length+', диапазонов: '+parsed.ranges.length+', событий: '+parsed.milestones.length;
-    toast('success', 'Сгенерировано: '+sourceNames.join(' + '));
-  } catch(e) { status.textContent = 'Ошибка: '+(e.message||e); toast('error', e.message||e); }
-  finally { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Сгенерировать'; }
-}
-
-// Собрать текст-источник (карточка + лорбук) по настройкам вкладки AI
-function gatherGenSource() {
-  const useCard = cfg().genUseCard !== false;
-  const lbText  = getLorebookTextForGen();
-  const hasLb   = lbText.trim().length > 0;
-  if (!useCard && !hasLb) return { error: 'Выбери источник (карточка или лорбук) во вкладке AI.' };
-  let cardText = '', sourceNames = [];
-  if (useCard) { const char = getCurrentCharacterCard(); if (char) { const ct = buildCharacterCardText(char); if (ct.trim()) { cardText += ct; sourceNames.push(char.name || 'персонаж'); } } }
-  if (hasLb)   { if (cardText.trim()) cardText += '\n\n═══ LOREBOOK ═══\n\n'; cardText += lbText; sourceNames.push(_getValidLbIds().length+' запис. лорбука'); }
-  if (!cardText.trim()) return { error: 'Нет данных для генерации.' };
-  return { cardText, sourceNames };
-}
-
-// Отдельная генерация ТОЛЬКО романтических событий — правила/диапазоны/тип не трогаются.
-// Можно задать верхний порог (msMax) больше текущего максимума: события растягиваются до него,
-// а максимум при необходимости поднимается, чтобы события могли срабатывать.
-export async function onGenerateEventsClick(syncUI) {
-  const btn = document.getElementById('ls-gen-events-btn'), status = document.getElementById('ls-gen-events-status');
-  if (!btn) return;
-  const d = loveData();
-  const msMax   = Math.max(10, parseInt(document.getElementById('ls-gen-events-max')?.value) || d.maxScore || 100);
-  const msCount = Math.max(0,  parseInt(document.getElementById('ls-gen-events-count')?.value) || 0);
-  const setStat = t => { if (status) status.textContent = t; };
-  btn.disabled = true; const _btnHtml = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Генерирую...';
-  setStat('Обращаюсь к API...');
-  try {
-    const src = gatherGenSource();
-    if (src.error) { setStat(src.error); return; }
-    autoSnapshot('До генерации событий');
-    // Чтобы события до msMax реально срабатывали, поднимаем максимум (но не понижаем)
-    if (msMax > (d.maxScore || 0)) { d.maxScore = msMax; cfg().maxScore = msMax; toast('info', 'Максимум поднят до '+msMax+' (чтобы события срабатывали)'); }
-    const _msgN = parseInt(cfg().chatAnalysisMsgCount ?? 0);
-    const _history = _msgN > 0 ? getChatHistory(_msgN) : '';
-    const _rt = document.getElementById('ls-gen-reltype')?.value || d.relationType || '';
-    setStat('Генерирую события до '+msMax+'...');
-    const scope  = { changes:false, positiveRanges:false, negativeRanges:false, milestones:true, suggestedMax:false };
-    const raw    = await generateLoveScoreWithAI(src.cardText, scope, _history, { milestoneMax: msMax, milestoneCount: msCount, relationType: _rt });
-    const parsed = parseAIResponse(raw);
-    if (!parsed.ok)               { setStat('Ошибка разбора: '+raw.slice(0,120)); return; }
-    if (!parsed.milestones.length){ setStat('ИИ не вернул события — попробуй снова.'); return; }
-    d.milestones = parsed.milestones;
-    saveSettingsDebounced(); updatePromptInjection(); if (syncUI) syncUI();
-    const top = parsed.milestones[parsed.milestones.length-1]?.threshold ?? msMax;
-    setStat('Готово. Событий: '+parsed.milestones.length+' (до порога '+top+').');
-    toast('success', 'События сгенерированы: '+parsed.milestones.length);
-  } catch(e) { setStat('Ошибка: '+(e.message||e)); toast('error', e.message||e); }
-  finally { btn.disabled = false; btn.innerHTML = _btnHtml; }
-}
-
-// ─── Генерация маршрутов (веток по типу отношений) ────────────────────────────
-export async function generateRoutesWithAI(charCard, chatHistory='') {
-  const c = cfg();
-  const lang = c.genLang || 'ru', langLabel = lang === 'ru' ? 'Russian' : 'English';
-  const userNotes = (c.genUserNotes || '').trim();
-  const types = Object.entries(RELATION_TYPES).filter(([k]) => k !== 'neutral');
-  const guideBlock = types.map(([k,v]) => '- '+k+' ('+v.label+'): '+(v.genGuide || v.desc || '')).join('\n');
-  const typeKeys = types.map(([k]) => k).join('|');
-  const systemMsg = 'You are designing relationship "routes" (development branches) for a text-based RPG Love Score system. Reply with ONLY valid JSON — no explanations, no markdown, no code blocks.';
-  const hasHistory = chatHistory.trim().length > 0;
-  const userMsg = [
-    'Design relationship development ROUTES for THIS specific character. A route is a distinct branch the relationship can take, each tied to one relationship type.',
-    'For EACH relationship type listed below, write a route tailored to this character: a short evocative NAME and a 2-3 sentence DESCRIPTION of the tone, the character\'s behavior, and the stakes on that path. Each route must read clearly DIFFERENT in vibe — follow the behavioral guide for its type precisely (e.g. obsession must feel dark and suffocating, not like cozy romance).',
-    '', 'RELATIONSHIP TYPES AND THEIR BEHAVIORAL GUIDES:', guideBlock, '',
-    'CHARACTER CARD:', charCard, '',
-    ...(hasHistory ? ['RECENT CHAT HISTORY (ground the routes in the real dynamic):', chatHistory, ''] : []),
-    'Reply with STRICTLY valid JSON matching this schema exactly:',
-    '{', '  "routes": [{"name": "...", "relationType": "<one of: '+typeKeys+'>", "description": "..."}]', '}',
-    '', 'RULES:',
-    '- Produce one route for EACH relationship type listed above (do not skip any).',
-    '- relationType MUST be exactly one of these keys: '+typeKeys+'.',
-    '- name and description written in '+langLabel+'.',
-    ...(userNotes ? ['', 'SPECIAL USER INSTRUCTIONS (priority):', userNotes] : [])
-  ].join('\n');
-  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.8, maxTokens:2400 });
-}
-
-export function parseRoutesResponse(raw) {
-  try {
-    let cleaned = raw.replace(/^```[\w]*\n?/gm,'').replace(/```$/gm,'').trim();
-    const s = cleaned.indexOf('{'), e = cleaned.lastIndexOf('}');
-    if (s !== -1 && e > s) cleaned = cleaned.slice(s, e+1);
-    const p = JSON.parse(cleaned);
-    const valid = Object.keys(RELATION_TYPES);
-    const routes = (p.routes || [])
-      .filter(r => r && r.name && r.description && valid.includes(r.relationType))
-      .map((r, i) => ({ id: Date.now().toString(36)+i+Math.random().toString(36).slice(2,5), name: String(r.name).trim(), relationType: r.relationType, description: String(r.description).trim() }));
-    return { routes, ok:true };
-  } catch { return { routes:[], ok:false }; }
-}
-
-export async function onGenerateRoutesClick(syncUI) {
-  const btn = document.getElementById('ls-gen-routes-btn'), status = document.getElementById('ls-gen-routes-status');
-  if (!btn) return;
-  const setStat = t => { if (status) status.textContent = t; };
-  btn.disabled = true; const _btnHtml = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Генерирую...';
-  setStat('Обращаюсь к API...');
-  try {
-    const src = gatherGenSource();
-    if (src.error) { setStat(src.error); return; }
-    autoSnapshot('До генерации маршрутов');
-    const _msgN = parseInt(cfg().chatAnalysisMsgCount ?? 0);
-    const _history = _msgN > 0 ? getChatHistory(_msgN) : '';
-    setStat('Генерирую ветки по типам...');
-    const raw    = await generateRoutesWithAI(src.cardText, _history);
-    const parsed = parseRoutesResponse(raw);
-    if (!parsed.ok)            { setStat('Ошибка разбора: '+raw.slice(0,120)); return; }
-    if (!parsed.routes.length) { setStat('ИИ не вернул маршруты — попробуй снова.'); return; }
-    const d = loveData();
-    d.routes = parsed.routes;
-    cfg().routesEnabled = true;
-    saveSettingsDebounced(); updatePromptInjection(); if (syncUI) syncUI();
-    setStat('Готово. Маршрутов: '+parsed.routes.length);
-    toast('success', 'Маршруты сгенерированы: '+parsed.routes.length);
-  } catch(e) { setStat('Ошибка: '+(e.message||e)); toast('error', e.message||e); }
-  finally { btn.disabled = false; btn.innerHTML = _btnHtml; }
+  }
+  globalThis.__lsLastCall = { prefill: sentWithPf, effort: useEff, retries: tries };   // для диагностики
+  if (!String(text).trim()) throw new Error('ИИ вернул пустой ответ');
+  text = String(text);
+  if (sentWithPf) {
+    text = stripPreamble(text);
+    if (!/^\s*[\[{]/.test(text)) text = prefill.trim() + text;   // модель продолжила — склеиваем; ответила целиком — оставляем
+  }
+  return text;
 }
 
 // ─── Лорбук ───────────────────────────────────────────────────────────────────
@@ -665,26 +318,52 @@ export function groupNpcs() {
 // новой базой снимков: откат свайпа больше не отменяет правки из панели.
 export function saveGroupNpcs() {
   reanchorSnapshots(chatLoveData(), { npcsFromCurrent: true });
-  saveSettingsDebounced(); updatePromptInjection();
+  saveSettingsDebounced(); updatePromptInjection(); refreshWidget();
 }
 
+// Card images stay in SillyTavern; avatarCard is cosmetic, not group identity.
+export function localAvatarCards(){
+  try{return (SillyTavern.getContext().characters||[]).filter(c=>c?.name&&c?.avatar&&c.avatar!=='none');}catch{return [];}
+}
+export function localCardImage(avatar){
+  const av=typeof avatar==='string'?avatar.trim():'';
+  return av&&av!=='none'?'/characters/'+encodeURIComponent(av):'';
+}
+export function npcAvatarSource(npc,cards=localAvatarCards()){
+  const custom=String(npc?.avatarUrl||'');
+  if(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(custom)||/^https?:\/\//i.test(custom)||/^\/characters\//.test(custom))return custom;
+  if(npc?.avatarCard&&cards.some(c=>c.avatar===npc.avatarCard))return localCardImage(npc.avatarCard);
+  if(npc?.avatar&&npc.avatar!=='none')return localCardImage(npc.avatar);
+  const norm=v=>String(v||'').trim().normalize('NFKC').toLowerCase();
+  const names=new Set([norm(npc?.name),norm(npc?.nameEn)].filter(Boolean));
+  const matches=[...new Set(cards.filter(c=>names.has(norm(c.name))).map(c=>c.avatar))];
+  return matches.length===1?localCardImage(matches[0]):'';
+}
+function renderNpcAvatarPicker(npc,host,query=''){
+  const q=query.trim().toLowerCase();
+  const cards=localAvatarCards().filter(c=>!q||c.name.toLowerCase().includes(q)||c.avatar.toLowerCase().includes(q));
+  const list=host.querySelector('.ls-avatar-results');if(!list)return;
+  list.innerHTML=cards.slice(0,60).map(c=>'<button type="button" class="ls-avatar-choice" data-nid="'+escHtml(npc.id)+'" data-avatar="'+escHtml(c.avatar)+'" title="'+escHtml(c.avatar)+'"><span class="ls-hero-avatar"><i class="fa-solid fa-user"></i><img loading="lazy" src="'+escHtml(localCardImage(c.avatar))+'" alt="" onerror="this.style.display=\'none\'"></span><span>'+escHtml(c.name)+'</span></button>').join('')||'<div class="ls-hint">Карточки не найдены</div>';
+  if(cards.length>60)list.insertAdjacentHTML('beforeend','<div class="ls-hint">Уточни имя в поиске</div>');
+}
 export function renderGroupNpcs() {
+  document.dispatchEvent(new CustomEvent('ls-heroes-view'));
   const ct = document.getElementById('ls-group-list'); if (!ct) return;
   const npcs = groupNpcs();
   if (!npcs.length) { ct.innerHTML = '<div class="ls-group-empty"><i class="fa-solid fa-user-slash" style="margin-right:6px;"></i>Окружение пустое</div>'; return; }
+  const openIds=new Set([...ct.querySelectorAll('.ls-npc-options[open]')].map(e=>e.dataset.nid));
   ct.innerHTML = npcs.map(npc => {
     const rt = RELATION_TYPES[npc.relationType||'neutral'] || RELATION_TYPES.neutral;
     const [r,g,b] = _h2r(rt.color);
-    const scoreColor = npc.score < 0 ? '#4ec900' : rt.color;
-    const avInner = npc.avatarUrl
-      ? `<img class="ls-npc-av-img" src="${escHtml(npc.avatarUrl)}" alt="" onerror="this.outerHTML='<div class=\\'ls-npc-av-ph\\'><i class=\\'fa-solid fa-user\\'></i></div>'">`
-      : `<div class="ls-npc-av-ph"><i class="fa-solid fa-user"></i></div>`;
+    const palette=appearanceColors(),scoreColor=npc.score<0?palette.blue:palette.rose;
+    const avatar=npcAvatarSource(npc);
+    const avInner=avatar?`<img class="ls-npc-av-img" src="${escHtml(avatar)}" alt="" onerror="this.style.display='none'">`:'<div class="ls-npc-av-ph"><i class="fa-solid fa-user"></i></div>';
     const rtBtns = Object.entries(RELATION_TYPES).map(([k,v]) => {
       return `<span class="ls-npc-rt-btn ls-rt-${k}${npc.relationType===k?' ls-rt-active':''}" data-nid="${npc.id}" data-rt="${k}" title="${v.label}" style="color:${v.color}"><i class="fa-solid ${v.icon||'fa-heart'}"></i></span>`;
     }).join('');
     const isNeg = npc.score < 0;
-    const barBaseColor = isNeg ? '#4ec900' : rt.color;
-    const barDeepColor = isNeg ? '#1a5500' : rt.deep;
+    const barBaseColor=scoreColor;
+    const barDeepColor=scoreColor;
     const [br,bg,bb] = _h2r(barBaseColor);
     const [dr,dg,db] = _h2r(barDeepColor);
     let barHTML;
@@ -697,11 +376,18 @@ export function renderGroupNpcs() {
     }
     return `<div class="ls-npc-card" data-nid="${npc.id}" style="border-color:rgba(${r},${g},${b},.15);">
       <div class="ls-npc-top">
-        <div class="ls-npc-av-wrap ls-npc-av-click" data-nid="${npc.id}" title="Нажми чтобы сменить аватар" style="border-color:rgba(${r},${g},${b},.35);">
+        <div class="ls-npc-av-wrap ls-npc-av-click" data-nid="${npc.id}" title="Выбрать аватар из таверны" style="border-color:rgba(${r},${g},${b},.35);">
           ${avInner}<div class="ls-npc-av-overlay"><i class="fa-solid fa-camera"></i></div>
         </div>
         <div class="ls-npc-body">
-          <div class="ls-npc-names">
+          <div class="ls-npc-compact-name">${escHtml(npc.name||'NPC')}</div>
+          <div class="ls-npc-compact-sub">${escHtml(rt.label)}</div>
+        </div>
+        <div class="ls-npc-compact-score" style="color:${scoreColor}">${escHtml(String(npc.score))}<small>/${escHtml(String(npc.maxScore))}</small></div>
+      </div>
+      <div class="ls-npc-bar-wrap">${barHTML}</div>
+      <div class="ls-avatar-picker" hidden><div class="ls-avatar-picker-head"><input type="search" class="text_pole ls-avatar-search" placeholder="Поиск карточки…" aria-label="Поиск карточки"><button type="button" class="menu_button ls-avatar-close" title="Закрыть"><i class="fa-solid fa-xmark"></i></button></div><div class="ls-avatar-results"></div><div class="ls-actions"><button type="button" class="menu_button ls-avatar-auto" data-nid="${escHtml(npc.id)}">Авто</button><button type="button" class="menu_button ls-avatar-upload" data-nid="${escHtml(npc.id)}"><i class="fa-solid fa-upload"></i> Из файла</button></div></div>
+      <details class="ls-fold ls-npc-options" data-nid="${escHtml(npc.id)}"${openIds.has(String(npc.id))?' open':''}><summary>Параметры персонажа</summary><div class="ls-npc-fields">          <div class="ls-npc-names">
             <input class="ls-npc-name" type="text" value="${escHtml(npc.name)}" data-nid="${npc.id}" placeholder="Имя...">
             <input class="ls-npc-name-en" type="text" value="${escHtml(npc.nameEn||npc.name)}" data-nid="${npc.id}" placeholder="EN name" title="Имя для инжекта в промпт (англ.)">
           </div>
@@ -717,28 +403,13 @@ export function renderGroupNpcs() {
               <button class="menu_button ls-npc-adj-btn ls-npc-inc" data-nid="${npc.id}"><i class="fa-solid fa-plus"></i></button>
             </div>
           </div>
-        </div>
-        <button class="menu_button ls-npc-del-btn" data-nid="${npc.id}" title="Убрать из окружения"><i class="fa-solid fa-xmark"></i></button>
-      </div>
-      <div class="ls-npc-bar-wrap">${barHTML}</div>
-      <div class="ls-npc-fields">
+<div class="ls-actions"><button class="menu_button ls-npc-del-btn" data-nid="${npc.id}" title="Убрать из окружения"><i class="fa-solid fa-xmark"></i> Убрать</button></div>
         ${npc.fromLorebook ? `<label class="ls-npc-lb-toggle" title="Описание уже есть в лорбуке — повторный инжект не нужен">
           <input type="checkbox" class="ls-npc-skip-desc" data-nid="${npc.id}" ${npc.skipDescInject?'checked':''}>
           <span style="font-size:10px;opacity:.55;"><i class="fa-solid fa-book" style="margin-right:3px;color:#a78bfa;"></i>Описание из лорбука — не дублировать в промпт</span>
         </label>` : ''}
         <textarea class="ls-npc-field ls-npc-desc" data-nid="${npc.id}" rows="2" placeholder="Описание / характер для промпта…" ${npc.skipDescInject?'style="opacity:.3;pointer-events:none;"':''}>${escHtml(npc.description||'')}</textarea>
-        <div class="ls-npc-rival-row">
-          <label class="ls-npc-rival-toggle" title="Конкурент за внимание главного персонажа: его рост давит на твой счёт">
-            <input type="checkbox" class="ls-npc-rival" data-nid="${npc.id}" ${npc.isRival?'checked':''}>
-            <span style="font-size:11px;${npc.isRival?'color:#e0795a;':'opacity:.6;'}">⚔ Соперник за внимание</span>
-          </label>
-          <span class="ls-npc-pressure-wrap" style="${npc.isRival?'':'display:none;'}">
-            <span style="font-size:11px;opacity:.55;white-space:nowrap;">− давление</span>
-            <input type="number" class="ls-npc-pressure ls-num-input" data-nid="${npc.id}" min="0" max="5" step="0.1" style="width:50px;" value="${npc.pressure ?? 0.5}" title="Сколько вычитается из твоего счёта за каждый +1 соперника">
-            <span style="font-size:11px;opacity:.55;">за +1</span>
-          </span>
-        </div>
-      </div>
+      </div></details>
     </div>`;
   }).join('');
   bindGroupNpcEvents();
@@ -760,20 +431,46 @@ function bindGroupNpcEvents() {
     toast('info', this.checked?'Описание не будет дублироваться в промпт':'Описание включено в промпт');
   });
   $(ct).off('change','.ls-npc-score-max').on('change','.ls-npc-score-max', function() { const n=npc(this.dataset.nid); if(n){n.maxScore=Math.max(1,parseInt(this.value)||100);save();renderGroupNpcs();} });
-  $(ct).off('click','.ls-npc-rt-btn').on('click','.ls-npc-rt-btn', function() { const n=npc(this.dataset.nid); if(!n) return; n.relationType=this.dataset.rt; save(); renderGroupNpcs(); });
-  $(ct).off('change','.ls-npc-rival').on('change','.ls-npc-rival', function() { const n=npc(this.dataset.nid); if(!n) return; n.isRival=this.checked; if(n.pressure==null) n.pressure=0.5; save(); renderGroupNpcs(); toast('info', this.checked?'⚔ '+(n.name||'NPC')+' — соперник за внимание':'Соперник снят'); });
-  $(ct).off('change','.ls-npc-pressure').on('change','.ls-npc-pressure', function() { const n=npc(this.dataset.nid); if(!n) return; n.pressure=Math.max(0,parseFloat(this.value)||0.5); save(); });
+  $(ct).off('click','.ls-npc-rt-btn').on('click','.ls-npc-rt-btn', function() { const n=npc(this.dataset.nid); if(!n) return; n.relationType=this.dataset.rt;n.relationshipContext={...n.relationshipContext,locked:true}; save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-inc').on('click','.ls-npc-inc', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.min(n.score+1,n.maxScore); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-dec').on('click','.ls-npc-dec', function() { const n=npc(this.dataset.nid); if(!n) return; n.score=Math.max(n.score-1,MIN_SCORE); save(); renderGroupNpcs(); });
   $(ct).off('click','.ls-npc-del-btn').on('click','.ls-npc-del-btn', function() { const d=chatLoveData(); d.groupNpcs=(d.groupNpcs||[]).filter(n=>n.id!==this.dataset.nid); save(); renderGroupNpcs(); });
-  $(ct).off('click','.ls-npc-av-click').on('click','.ls-npc-av-click', function() {
-    const nid = this.dataset.nid;
+  $(ct).off('click','.ls-npc-av-click').on('click','.ls-npc-av-click',function(){
+    const n=npc(this.dataset.nid),picker=this.closest('.ls-npc-card')?.querySelector('.ls-avatar-picker');if(!n||!picker)return;
+    const show=picker.hidden;
+    ct.querySelectorAll('.ls-avatar-picker').forEach(p=>p.hidden=true);
+    if(show){picker.hidden=false;const search=picker.querySelector('.ls-avatar-search');if(search)search.value='';renderNpcAvatarPicker(n,picker);}
+  });
+  $(ct).off('input','.ls-avatar-search').on('input','.ls-avatar-search',function(){
+    const card=this.closest('.ls-npc-card'),n=npc(card?.dataset.nid),picker=this.closest('.ls-avatar-picker');if(n&&picker)renderNpcAvatarPicker(n,picker,this.value);
+  });
+  $(ct).off('click','.ls-avatar-close').on('click','.ls-avatar-close',function(){this.closest('.ls-avatar-picker').hidden=true;});
+  $(ct).off('click','.ls-avatar-choice,.ls-avatar-auto').on('click','.ls-avatar-choice,.ls-avatar-auto',function(){
+    const n=npc(this.dataset.nid);if(!n)return;
+    const av=this.dataset.avatar;if(av&&!localAvatarCards().some(c=>c.avatar===av))return;
+    if(av)n.avatarCard=av;else delete n.avatarCard;
+    n.avatarUrl='';save();renderGroupNpcs();
+  });
+  $(ct).off('click','.ls-avatar-upload').on('click','.ls-avatar-upload', function() {
+    const nid = this.dataset.nid,chatId=getChatId();
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = () => {
-      const file = inp.files?.[0]; if (!file) return;
-      const reader = new FileReader();
-      reader.onload = e => { const n=groupNpcs().find(x=>x.id===nid); if(!n) return; n.avatarUrl=e.target.result; save(); renderGroupNpcs(); };
-      reader.readAsDataURL(file);
+      const file=inp.files?.[0];if(!file)return;
+      if(!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)||file.size>12*1024*1024){toast('warning','Выбери PNG, JPEG, WebP или GIF до 12 МБ');return;}
+      const url=URL.createObjectURL(file),img=new Image();
+      img.onload=()=>{
+        try{
+          if(getChatId()!==chatId)return;
+          const n=groupNpcs().find(x=>x.id===nid);if(!n)return;
+          const canvas=document.createElement('canvas'),s=Math.min(1,256/Math.max(img.naturalWidth,img.naturalHeight));
+          canvas.width=Math.max(1,Math.round(img.naturalWidth*s));canvas.height=Math.max(1,Math.round(img.naturalHeight*s));
+          canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+          n.avatarUrl=canvas.toDataURL('image/webp',.86);delete n.avatarCard;save();renderGroupNpcs();
+
+        }catch{toast('warning','Не удалось сохранить аватар');}finally{URL.revokeObjectURL(url);}
+      };
+      img.onerror=()=>{URL.revokeObjectURL(url);toast('warning','Не удалось открыть изображение');};
+      img.src=url;
     };
     inp.click();
   });
@@ -839,3 +536,4 @@ export function scanChatForNpcs() {
     if (!box.querySelector('.ls-scan-add-btn')) { box.innerHTML='<i class="fa-solid fa-check" style="margin-right:5px;color:#6ee86e;"></i>Все найденные персонажи добавлены!'; }
   });
 }
+
