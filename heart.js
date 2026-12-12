@@ -2,6 +2,29 @@ import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, RELATION_TYPES, escHtml, getActiveInterp, fmtScore, getTrend } from './config.js';
 import { tr as i18nTr } from './i18n.js';
 
+export const APPEARANCE_PALETTES = Object.freeze({
+  pastel:{rose:'#ce91a4',blue:'#91b2d0',sage:'#b5c8a9',sand:'#d5b698',muted:'#a1a8b4'},
+  dark:{rose:'#a96579',blue:'#7794b1',sage:'#849d79',sand:'#b38f70',muted:'#858c9b'},
+  classic:{rose:'#ff4466',blue:'#5b8fd6',sage:'#69d66b',sand:'#e8923a',muted:'#a1a8b4'}
+});
+export function appearancePalette(value=cfg().appearancePalette){
+  return Object.hasOwn(APPEARANCE_PALETTES,value)?value:'pastel';
+}
+export function appearanceColors(value=cfg().appearancePalette){return APPEARANCE_PALETTES[appearancePalette(value)];}
+export function applyAppearance(){
+  const c=cfg(),root=document.documentElement,p=appearancePalette();
+  root.dataset.lsPalette=p;
+  root.classList.toggle('ls-no-glow',c.widgetGlow===false);
+  root.classList.toggle('ls-hide-chat-heart',c.widgetVisible===false||!c.isEnabled);
+  root.classList.toggle('ls-hide-dashboard-heart',c.dashboardHeart===false);
+}
+export function paletteHeartColor(score,max,rt='neutral',value=cfg().appearancePalette){
+ const p=appearancePalette(value),c=appearanceColors(p);
+ if(p==='classic')return null;
+ if(score<0)return c.blue;
+ return c[({friendship:'blue',family:'sage',platonic:'sage',rival:'sand',neutral:'muted',hostile:'blue'})[rt]||'rose'];
+}
+
 // ─── Цветовые хелперы ────────────────────────────────────────────────────────
 export function _h2r(hex) {
   const h = hex.replace('#','');
@@ -14,6 +37,7 @@ export function _lerpHex(a, b, t) {
 
 // ─── Цвета сердца (SVG стиль) ─────────────────────────────────────────────────
 export function heartColor(score, max, rt='neutral') {
+  const themed=paletteHeartColor(score,max,rt);if(themed)return themed;
   const _t = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
   const r  = Math.max(0, Math.min(1, Math.abs(score) / (score >= 0 ? max : 100)));
   if (score >= 0) {
@@ -28,6 +52,7 @@ export function heartColor(score, max, rt='neutral') {
 }
 
 export function heartStroke(score, rt='neutral') {
+  const themed=paletteHeartColor(score,loveData().maxScore||100,rt);if(themed){const [r,g,b]=_h2r(themed);return `rgba(${r},${g},${b},.55)`;}
   if (score >= 0) {
     const r = Math.max(0, Math.min(1, score / (loveData().maxScore || 100)));
     if (r < 0.15) return 'rgba(200,200,200,.35)';
@@ -42,6 +67,7 @@ export function heartStroke(score, rt='neutral') {
 
 // ─── Цвета сердца (Blur стиль) ────────────────────────────────────────────────
 export function heartColorRgba(score, max, rt='neutral') {
+  const themed=paletteHeartColor(score,max,rt);if(themed){const [r,g,b]=_h2r(themed),ratio=Math.max(0,Math.min(1,Math.abs(score)/(score<0?100:Math.max(1,max))));return `rgba(${r},${g},${b},${.15+.85*ratio})`;}
   const t     = RELATION_TYPES[rt] || RELATION_TYPES.neutral;
   const ratio = Math.max(0, Math.min(1, Math.abs(score) / (score >= 0 ? max : 100)));
   if (rt === 'hostile') {
@@ -134,6 +160,8 @@ export function applyWidgetSize(sz) {
 export function clamp(val, lo, hi) { return Math.max(lo, Math.min(hi, val)); }
 
 export function updateWidgetGlow(rt, isNeg) {
+  if(cfg().widgetGlow===false){document.documentElement.style.setProperty('--ls-glow','none');document.documentElement.style.setProperty('--ls-hover-glow','none');return;}
+  {const data=loveData(),themed=paletteHeartColor(data.score,data.maxScore,rt);if(themed){const [r,g,b]=_h2r(themed);document.documentElement.style.setProperty('--ls-glow',`drop-shadow(0 4px 14px rgba(${r},${g},${b},.3))`);document.documentElement.style.setProperty('--ls-hover-glow',`drop-shadow(0 6px 22px rgba(${r},${g},${b},.55))`);return;}}
   const c = cfg(), d = loveData();
   let r, g, b;
   if (isNeg) { [r,g,b] = [60,220,60]; }
@@ -153,6 +181,7 @@ export function updateWidgetGlow(rt, isNeg) {
 export function _renderWidgetContent(w) {
   if (!w) return;
   const d = loveData(), c = cfg();
+  applyAppearance();
   const style = c.heartStyle || 'svg';
   if (style === 'blur') {
     w.innerHTML = buildBlurHeart(d.score, d.maxScore, d.relationType || 'neutral');
@@ -162,7 +191,7 @@ export function _renderWidgetContent(w) {
     updateWidgetGlow(d.relationType || 'neutral', d.score < 0);
   }
   // Стрелка направления (тренд последних изменений)
-  if (c.showTrend) {
+  if (c.showTrend!==false) {
     const tr = getTrend(d);
     if (tr !== null) w.appendChild(buildTrendArrow(tr, c.widgetSize || 64));
   }
@@ -266,7 +295,7 @@ export function createWidget(onActivate) {
   if (document.getElementById('ls-widget') || !document.body) return;
   const d = loveData(), c = cfg();
   const w = document.createElement('div'); w.id = 'ls-widget';
-  w.style.display = c.isEnabled ? 'block' : 'none';
+  w.style.setProperty('display',c.isEnabled&&c.widgetVisible!==false?'block':'none','important');
   _renderWidgetContent(w);
   document.body.appendChild(w);
   const sz = c.widgetSize || 64; applyWidgetSize(sz);
@@ -280,19 +309,20 @@ export function refreshWidget() {
   const c = cfg();
   let w = document.getElementById('ls-widget');
   if (!w) { createWidget(); w = document.getElementById('ls-widget'); if (!w) return; }  // виджет снесло из DOM — вернуть
-  w.style.display = c.isEnabled ? 'block' : 'none';
+  w.style.setProperty('display',c.isEnabled&&c.widgetVisible!==false?'block':'none','important');
   _renderWidgetContent(w);
+  applyWidgetSize(c.widgetSize||64);applySavedPos(w,c.widgetSize||64);
 }
 
 export function pulseWidget() {
-  const w = document.getElementById('ls-widget'); if (!w) return;
+  const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-beat');
   w.addEventListener('animationend', () => w.classList.remove('ls-beat'), { once: true });
 }
 
 export function flipWidget() {
-  const w = document.getElementById('ls-widget'); if (!w) return;
+  const w = document.getElementById('ls-widget'); if (!w||cfg().widgetVisible===false) return;
   w.classList.remove('ls-beat','ls-flip'); void w.offsetWidth;
   w.classList.add('ls-flip');
   w.addEventListener('animationend', () => { w.classList.remove('ls-flip'); refreshWidget(); }, { once: true });
