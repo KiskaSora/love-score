@@ -98,8 +98,8 @@ function readAIJSON(raw) {
   return result.value;
 }
 function captureAIContext(){
-  const ctx=SillyTavern.getContext(), id=getChatId(), data=loveData(), profile=cfg().genProfileId;
-  return ()=>{if(getChatId()!==id||loveData()!==data||SillyTavern.getContext().chat!==ctx.chat||cfg().genProfileId!==profile)throw Error('Чат или AI-профиль изменился — результат не применён');};
+  const chat=SillyTavern.getContext().chat, id=getChatId(), data=loveData(), profile=cfg().genProfileId;
+  return ()=>{if(getChatId()!==id||loveData()!==data||SillyTavern.getContext().chat!==chat||cfg().genProfileId!==profile)throw Error('Чат или AI-профиль изменился — результат не применён');};
 }
 let aiRequestBusy=false;
 export async function callLLM({system,user,temperature=0.7,maxTokens=1000,kind='generation',onProgress}) {
@@ -127,7 +127,7 @@ export async function callLLM({system,user,temperature=0.7,maxTokens=1000,kind='
       const reason=String(res?.finish_reason??res?.finishReason??res?.choices?.[0]?.finish_reason??'');
       if(BLOCKED.test(reason))throw Error('AI-провайдер отклонил запрос');
       let raw=String(typeof res==='string'?res:(res?.content??res?.choices?.[0]?.message?.content??''));
-      if(usePrefill&&raw.trim()&&!inspectJSON(raw).value){
+      if(usePrefill&&raw.trim()){
         const body=cleanAIText(raw);if(/^"[^"]+"\s*:/.test(body))raw='{'+body;
       }
       return {raw,reason};
@@ -196,6 +196,7 @@ export async function generateLoveScoreWithAI(charCard, scope, chatHistory='', o
     schemaLines.push('  "ranges": ['+ex.join(',')+'],');
   }
   if (wantMs) schemaLines.push('  "milestones": [{"threshold": 15, "text": "..."}]');
+  if(schemaLines.length>1) schemaLines[schemaLines.length-1]=schemaLines.at(-1).replace(/,$/,'');
   schemaLines.push('}');
   let rulesLines = ['RULES:'];
   if (wantChanges)  rulesLines.push('- changes: at least 6 items with varied positive and negative deltas');
@@ -328,7 +329,7 @@ export async function autoRegenAll(syncUI) {
     showAutoRegenStatus('✅ Правила обновлены: '+escHtml(srcParts.join(' + '))+escHtml(summary));
     toast('success', '💫 Авто-реген: правила обновлены'+summary);
   } catch(e) {
-    showAutoRegenStatus('⚠️ Ошибка авто-регена: '+e.message);
+    showAutoRegenStatus('⚠️ Ошибка авто-регена: '+escHtml(e.message));
     toast('error', '💫 Авто-реген: '+e.message.slice(0,80));
   }
 }
