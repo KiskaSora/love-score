@@ -1,55 +1,36 @@
-<svg width="680" height="220" viewBox="0 0 680 220" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#1a0810"/>
-      <stop offset="100%" stop-color="#0d0418"/>
-    </linearGradient>
-    <linearGradient id="hfill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ff2d55"/>
-      <stop offset="100%" stop-color="#c0002a"/>
-    </linearGradient>
-    <clipPath id="hclip">
-      <path d="M56,95 C56,95 20,72 20,48 C20,34 30,26 42,26 C49,26 54,30 56,34 C58,30 63,26 70,26 C82,26 92,34 92,48 C92,72 56,95 56,95 Z"/>
-    </clipPath>
-  </defs>
-
-  <rect width="680" height="220" fill="url(#bg)" rx="16"/>
-  <rect width="680" height="220" fill="none" stroke="rgba(255,45,85,0.18)" stroke-width="1" rx="16"/>
-
-  <circle cx="56" cy="56" r="70" fill="none" stroke="rgba(255,45,85,0.06)" stroke-width="1"/>
-  <circle cx="56" cy="56" r="95" fill="none" stroke="rgba(255,45,85,0.04)" stroke-width="1"/>
-  <circle cx="600" cy="180" r="60" fill="none" stroke="rgba(168,85,247,0.05)" stroke-width="1"/>
-
-  <path d="M56,95 C56,95 20,72 20,48 C20,34 30,26 42,26 C49,26 54,30 56,34 C58,30 63,26 70,26 C82,26 92,34 92,48 C92,72 56,95 56,95 Z"
-        fill="rgba(30,8,18,0.9)" stroke="rgba(255,45,85,0.4)" stroke-width="2"/>
-  <rect x="20" y="40" width="72" height="55" clip-path="url(#hclip)" fill="url(#hfill)" opacity="0.88"/>
-
-  <text x="56" y="60" text-anchor="middle" fill="white" font-size="15" font-weight="700" font-family="system-ui,sans-serif">72</text>
-  <text x="56" y="74" text-anchor="middle" fill="rgba(255,255,255,0.55)" font-size="9" font-family="system-ui,sans-serif">/100</text>
-
-  <text x="104" y="50" fill="#ff2d55" font-size="11" font-weight="600" font-family="system-ui,sans-serif">Романтика</text>
-  <text x="104" y="66" fill="rgba(255,255,255,0.3)" font-size="10" font-family="system-ui,sans-serif">любовь растёт…</text>
-
-  <text x="130" y="118" fill="white" font-size="42" font-weight="700" font-family="system-ui,sans-serif" letter-spacing="-1">Love Score</text>
-  <text x="131" y="145" fill="rgba(255,255,255,0.38)" font-size="15" font-family="system-ui,sans-serif">расширение для SillyTavern</text>
-
-  <line x1="130" y1="160" x2="560" y2="160" stroke="rgba(255,45,85,0.15)" stroke-width="1"/>
-
-  <rect x="130" y="173" width="90" height="24" rx="12" fill="rgba(255,45,85,0.12)" stroke="rgba(255,45,85,0.3)" stroke-width="0.8"/>
-  <text x="175" y="189" text-anchor="middle" fill="#ff7a94" font-size="11" font-family="system-ui,sans-serif">виджет-сердце</text>
-
-  <rect x="230" y="173" width="86" height="24" rx="12" fill="rgba(168,85,247,0.1)" stroke="rgba(168,85,247,0.3)" stroke-width="0.8"/>
-  <text x="273" y="189" text-anchor="middle" fill="#c084fc" font-size="11" font-family="system-ui,sans-serif">AI генерация</text>
-
-  <rect x="326" y="173" width="90" height="24" rx="12" fill="rgba(255,157,46,0.1)" stroke="rgba(255,157,46,0.3)" stroke-width="0.8"/>
-  <text x="371" y="189" text-anchor="middle" fill="#ffb566" font-size="11" font-family="system-ui,sans-serif">NPC окружение</text>
-
-  <rect x="426" y="173" width="68" height="24" rx="12" fill="rgba(0,196,154,0.1)" stroke="rgba(0,196,154,0.3)" stroke-width="0.8"/>
-  <text x="460" y="189" text-anchor="middle" fill="#34d9b3" font-size="11" font-family="system-ui,sans-serif">SlowBurn</text>
-
-  <text x="550" y="50" fill="rgba(255,45,85,0.12)" font-size="40" font-family="system-ui,sans-serif">♥</text>
-  <text x="590" y="130" fill="rgba(168,85,247,0.1)" font-size="28" font-family="system-ui,sans-serif">♥</text>
-  <text x="620" y="80" fill="rgba(255,45,85,0.07)" font-size="20" font-family="system-ui,sans-serif">♥</text>
-
-  <text x="645" y="205" text-anchor="end" fill="rgba(255,255,255,0.15)" font-size="10" font-family="system-ui,sans-serif">v1.2.0</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="340" viewBox="0 0 1000 340" role="img" aria-labelledby="title desc">
+<title id="title">Love Score — Classic and 2.0</title><desc id="desc">An elegant black cherry cover with a rose-colored heart and relationship graph.</desc>
+<defs>
+<linearGradient id="bg" x2="1" y2="1"><stop stop-color="#21151d"/><stop offset="1" stop-color="#120f16"/></linearGradient>
+<linearGradient id="rose" x2="0.8" y2="1"><stop stop-color="#f8c9d4"/><stop offset=".48" stop-color="#ca768e"/><stop offset="1" stop-color="#79354e"/></linearGradient>
+<radialGradient id="glow"><stop stop-color="#c77593" stop-opacity=".24"/><stop offset="1" stop-color="#c77593" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" fill="none" stroke="#f4d0da" stroke-opacity=".055"/></pattern>
+</defs>
+<rect width="1000" height="340" rx="22" fill="url(#bg)"/><rect x="1" y="1" width="998" height="338" rx="21" fill="none" stroke="#674653"/>
+<rect x="17" y="17" width="966" height="306" rx="13" fill="none" stroke="#a7788a" stroke-opacity=".25"/>
+<circle cx="784" cy="170" r="165" fill="url(#glow)"/>
+<path d="M46 66V46H66M934 46H954V66M46 274V294H66M934 294H954V274" stroke="#c58da1" stroke-width="1.5" fill="none"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="64" y="76" font-size="12" font-weight="600" letter-spacing="3.3" fill="#cda6b6">KISKASORA  /  SILLYTAVERN EXTENSION</text>
+<text x="60" y="153" font-family="Georgia, 'Times New Roman', serif" font-size="76" letter-spacing="-3" fill="#fbe8ee">Love Score</text>
+<text x="64" y="187" font-size="17" letter-spacing=".35" fill="#d3adb9">Every story has a heartbeat.</text>
+<path d="M64 211H518" stroke="#795360" stroke-width="1"/>
+<rect x="64" y="234" width="183" height="39" rx="19.5" fill="#e7b5c5"/>
+<circle cx="84" cy="253.5" r="3.5" fill="#592c40"/><text x="97" y="258" font-size="12" font-weight="bold" letter-spacing="1.1" fill="#3c2230">CLASSIC · STABLE</text>
+<rect x="258" y="234" width="171" height="39" rx="19.5" fill="#382731" stroke="#a77589"/>
+<circle cx="278" cy="253.5" r="3.5" fill="#e8b3c9"/><text x="291" y="258" font-size="12" font-weight="bold" letter-spacing="1.1" fill="#f0c7d7">2.0 · BETA</text>
+<text x="64" y="297" font-size="10" letter-spacing="2" fill="#b68e9e">RELATIONSHIPS  /  ROLEPLAY  /  AI</text>
+</g>
+<rect x="586" y="48" width="350" height="244" rx="17" fill="#1e171f" stroke="#795364"/>
+<rect x="604" y="66" width="314" height="208" rx="10" fill="url(#grid)"/>
+<circle cx="761" cy="147" r="71" fill="none" stroke="#865b6c" stroke-opacity=".5" stroke-dasharray="2 7"/>
+<circle cx="761" cy="147" r="60" fill="none" stroke="#d7a2b3" stroke-opacity=".28"/>
+<path d="M761 199 C748 186 696 151 706 120 C716 92 747 96 761 117 C775 96 806 92 816 120 C826 151 774 186 761 199Z" fill="url(#rose)" stroke="#f0c3d0" stroke-width="1.4"/>
+<path d="M720 127C720 112 734 105 745 111" fill="none" stroke="#ffe0e8" stroke-opacity=".8" stroke-width="2.5" stroke-linecap="round"/>
+<text x="761" y="150" text-anchor="middle" fill="#fff0f4" font-family="Georgia,serif" font-size="27">72</text>
+<text x="761" y="166" text-anchor="middle" fill="#f9dbe5" font-family="Arial,sans-serif" font-size="9" letter-spacing="1.5">/ 100</text>
+<path d="M618 246H903" stroke="#795364" stroke-opacity=".5"/>
+<path d="M620 245 L649 239 670 242 699 224 725 231 748 216 775 222 799 208 827 218 852 200 878 204 901 189" fill="none" stroke="#e0a1b6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="901" cy="189" r="3.5" fill="#f8c9d4"/>
+<text x="619" y="83" font-family="Arial,sans-serif" font-size="9" letter-spacing="2" fill="#cda6b6">THE RELATIONSHIP JOURNAL</text>
 </svg>
