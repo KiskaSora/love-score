@@ -2,7 +2,7 @@ import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, defaultSettings, escHtml, getActiveInterp, toast, addToLog, roundScore, fmtScore, addScar, getActiveScars, getScoreHistory, getCurrentRoute, reanchorSnapshots, getCharKey, getCharName, getCharProfile, getChatStorageEntries, deleteChatDataEntries, pruneEmptyChatData } from './config.js';
 import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r } from './heart.js';
 import { updatePromptInjection, buildPrompt }            from './prompt.js';
-import { savePreset, importPresetFromJSON, exportPresetJSON, deletePreset, loadPresetUI, autoSnapshot, saveCharProfile, deleteCharProfile, applyCharProfileToCurrentChat } from './state.js';
+import { presetList, isPresetRecord, savePreset, importPresetFromJSON, exportPresetJSON, deletePreset, loadPresetUI, autoSnapshot, saveCharProfile, deleteCharProfile, applyCharProfileToCurrentChat } from './state.js';
 import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, onGenerateClick, onGenerateEventsClick, onGenerateRoutesClick, onAnalyzeClick, getConnectionProfiles, autoRegenAll, showAutoRegenStatus, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds } from './ai.js';
 import { observeTree, tr } from './i18n.js';
 
@@ -1036,25 +1036,25 @@ function renderCharProfileStatus() {
 export function renderPresets() {
   renderCharProfileStatus();
   const ct = document.getElementById('ls-preset-list'); if (!ct) return;
-  const presets = cfg().presets || [];
+  const presets = presetList().filter(isPresetRecord);
   if (!presets.length) { ct.innerHTML = '<div style="font-size:11px;opacity:.3;padding:5px;">Нет сохранённых пресетов</div>'; return; }
   ct.innerHTML = [...presets].reverse().map(p => {
     const isSnap = p.name.startsWith('🔄');
     return '<div class="ls-preset-row'+(isSnap?' ls-preset-snap':'')+'">'
-      +'<div class="ls-preset-info"><div class="ls-preset-name">'+escHtml(p.name)+'</div><div class="ls-preset-meta">'+escHtml(p.createdAt||'')+(p.maxScore?' · макс '+p.maxScore:'')+'</div></div>'
+      +'<div class="ls-preset-info"><div class="ls-preset-name">'+escHtml(p.name)+'</div><div class="ls-preset-meta">'+escHtml(p.createdAt||'')+(p.maxScore?' · макс '+escHtml(p.maxScore):'')+'</div></div>'
       +'<div class="ls-preset-actions">'
-      +'<button class="menu_button ls-preset-btn ls-preset-load" data-id="'+p.id+'">Загрузить</button>'
-      +'<button class="menu_button ls-preset-btn ls-preset-export" data-id="'+p.id+'">JSON</button>'
-      +'<button class="menu_button ls-preset-btn ls-del-btn ls-preset-del" data-id="'+p.id+'"><i class="fa-solid fa-xmark"></i></button>'
+      +'<button class="menu_button ls-preset-btn ls-preset-load" data-id="'+escHtml(p.id)+'">Загрузить</button>'
+      +'<button class="menu_button ls-preset-btn ls-preset-export" data-id="'+escHtml(p.id)+'">JSON</button>'
+      +'<button class="menu_button ls-preset-btn ls-del-btn ls-preset-del" data-id="'+escHtml(p.id)+'"><i class="fa-solid fa-xmark"></i></button>'
       +'</div></div>';
   }).join('');
   $(ct).off('click','.ls-preset-load').on('click','.ls-preset-load', function() {
-    const id = $(this).data('id'), p = (cfg().presets||[]).find(x => x.id === String(id)); if (p) loadPresetUI(p);
+    const id = $(this).attr('data-id'), p = presetList().find(x => isPresetRecord(x) && x.id === String(id)); if (p) loadPresetUI(p);
   });
   $(ct).off('click','.ls-preset-export').on('click','.ls-preset-export', function() {
-    const id = $(this).data('id'), p = (cfg().presets||[]).find(x => x.id === String(id)); if (p) exportPresetJSON(p);
+    const id = $(this).attr('data-id'), p = presetList().find(x => isPresetRecord(x) && x.id === String(id)); if (p) exportPresetJSON(p);
   });
-  $(ct).off('click','.ls-preset-del').on('click','.ls-preset-del', function() { deletePreset(String($(this).data('id'))); renderPresets(); });
+  $(ct).off('click','.ls-preset-del').on('click','.ls-preset-del', function() { deletePreset(String($(this).attr('data-id'))); renderPresets(); });
 }
 
 export function renderChanges() {
