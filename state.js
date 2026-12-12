@@ -15,14 +15,50 @@ export function snapshotCurrentData(name) {
   };
 }
 
+// Keep legacy preset payloads; repair metadata instead of deleting unnamed presets.
+export function isPresetRecord(p) {
+  return p !== null && typeof p === 'object' && !Array.isArray(p);
+}
+
+export function presetList() {
+  const c = cfg();
+  let changed = false;
+  if (!Array.isArray(c.presets)) {
+    c.presets = c.presets == null ? [] : [c.presets];
+    changed = true;
+  }
+  const used = new Set(c.presets.filter(isPresetRecord).map(p => String(p.id ?? '')));
+  const seen = new Set();
+  for (const p of c.presets) {
+    if (!isPresetRecord(p)) continue;
+    if (typeof p.name !== 'string' || !p.name.trim()) {
+      p.name = 'Без названия';
+      changed = true;
+    }
+    const id = typeof p.id === 'string' || typeof p.id === 'number' ? String(p.id) : '';
+    if (!id.trim() || seen.has(id)) {
+      let next;
+      do { next = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); } while (used.has(next));
+      p.id = next;
+      used.add(next);
+      changed = true;
+    } else if (p.id !== id) {
+      p.id = id;
+      changed = true;
+    }
+    seen.add(p.id);
+  }
+  if (changed) saveSettingsDebounced();
+  return c.presets;
+}
+
 export function savePreset(name) {
   if (!name.trim()) { toast('warning', 'Введи название пресета'); return; }
-  const c = cfg();
-  if (!c.presets) c.presets = [];
-  const existing = c.presets.findIndex(p => p.name === name.trim());
+  const presets = presetList();
+  const existing = presets.findIndex(p => isPresetRecord(p) && p.name === name.trim());
   const snap = snapshotCurrentData(name.trim());
-  if (existing >= 0) c.presets[existing] = snap;
-  else c.presets.push(snap);
+  if (existing >= 0) presets[existing] = snap;
+  else presets.push(snap);
   saveSettingsDebounced();
   toast('success', 'Пресет «' + name.trim() + '» сохранён');
 }
@@ -65,7 +101,7 @@ export function loadPresetUI(src) {
 
 export function deletePreset(id) {
   const c = cfg();
-  c.presets = (c.presets || []).filter(p => p.id !== id);
+  c.presets = presetList().filter(p => !isPresetRecord(p) || p.id !== id);
   saveSettingsDebounced();
 }
 
@@ -81,12 +117,12 @@ export function exportPresetJSON(src) {
 export function importPresetFromJSON(json) {
   try {
     const src = JSON.parse(json.trim());
-    if (!src.name) src.name = 'Импорт ' + new Date().toLocaleTimeString('ru-RU');
+    if (!isPresetRecord(src)) throw new Error('Ожидался объект пресета');
+    if (typeof src.name !== 'string' || !src.name.trim()) src.name = 'Импорт ' + new Date().toLocaleTimeString('ru-RU');
     if (!src.id)   src.id   = Date.now().toString(36);
     if (!src.createdAt) src.createdAt = new Date().toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
-    const c = cfg();
-    if (!c.presets) c.presets = [];
-    c.presets.push(src);
+    presetList().push(src);
+    presetList();
     saveSettingsDebounced();
     toast('success', 'Пресет «' + src.name + '» импортирован');
   } catch(e) { toast('error', 'Неверный JSON: ' + e.message); }
@@ -94,11 +130,10 @@ export function importPresetFromJSON(json) {
 
 export function autoSnapshot(reason) {
   const name = reason + ' ' + new Date().toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
-  const c = cfg();
-  if (!c.presets) c.presets = [];
-  const autoSnaps = c.presets.filter(p => p.name.startsWith('🔄'));
-  if (autoSnaps.length >= 5) c.presets.splice(c.presets.indexOf(autoSnaps[0]), 1);
-  c.presets.push(snapshotCurrentData('🔄 ' + name));
+  const presets = presetList();
+  const autoSnaps = presets.filter(p => isPresetRecord(p) && p.name.startsWith('🔄'));
+  if (autoSnaps.length >= 5) presets.splice(presets.indexOf(autoSnaps[0]), 1);
+  presets.push(snapshotCurrentData('🔄 ' + name));
   saveSettingsDebounced();
 }
 
