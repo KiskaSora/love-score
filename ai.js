@@ -1,5 +1,5 @@
 import { saveSettingsDebounced } from '../../../../script.js';
-import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, addToLog, reanchorSnapshots } from './config.js';
+import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, addToLog, reanchorSnapshots, getChatId } from './config.js';
 import { _h2r }        from './heart.js';
 import { autoSnapshot } from './state.js';
 import { updatePromptInjection } from './prompt.js';
@@ -60,15 +60,107 @@ export function getSelectedProfile() {
 export function isApiConfigured() { return !!getSelectedProfile(); }
 export function apiConfigError() { return getSelectedProfile() ? '' : 'Выбери профиль подключения'; }
 
-async function callLLM({ system, user, temperature = 0.7, maxTokens = 1000 }) {
-  const err = apiConfigError(); if (err) throw new Error(err);
-  const svc = SillyTavern?.getContext?.()?.ConnectionManagerRequestService;
-  if (!svc?.sendRequest) throw new Error('Connection Manager недоступен — включи расширение Connection Manager или обнови таверну');
-  const messages = [{ role:'system', content:system }, { role:'user', content:user }];
-  const res = await svc.sendRequest(getSelectedProfile().id, messages, maxTokens, { stream:false, extractData:true, includePreset:true, includeInstruct:false }, { temperature });
-  const text = typeof res === 'string' ? res : (res?.content ?? '');
-  if (!String(text).trim()) throw new Error('ИИ вернул пустой ответ');
-  return String(text);
+// AI requests: retain Classic's schemas; adapt the bounded JSON retry from 2.0.
+const unsupportedPrefill = new Set(), unsupportedEffort = new Set();
+const BLOCKED = /content[_ -]?filter|moderation|prohibited|safety|policy|blocked|refusal|refused/i;
+const tokenLimit = (v, fallback) => Number.isFinite(+v) && +v >= 200 ? Math.min(16000, Math.round(+v)) : fallback;
+const timeoutLimit = v => Math.max(20, Math.min(300, Number(v) || 180));
+function errorChain(e) {
+  const parts=[]; for(let n=0;e&&n<6;n++,e=e.cause) parts.push(String(e.message||e));
+  return parts.join(' ');
+}
+function cleanAIText(raw) {
+  return String(raw??'').replace(/\u2007/g,' ').replace(/[\u200b\u2060\ufeff]/g,'')
+    .replace(/<(think|thinking|reasoning)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').trim()
+    .replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+}
+function inspectJSON(raw) {
+  const s=cleanAIText(raw);
+  try { const v=JSON.parse(s); if(v&&typeof v==='object'&&!Array.isArray(v))return {value:v,truncated:false}; } catch {}
+  let start=-1,stack=[],str=false,esc=false,value=null;
+  for(let i=0;i<s.length;i++){
+    const c=s[i];
+    if(start<0){if(c==='{'){start=i;stack=['{'];str=false;esc=false;}continue;}
+    if(str){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')str=false;continue;}
+    if(c==='"')str=true;
+    else if(c==='{'||c==='[')stack.push(c);
+    else if(c==='}'||c===']'){
+      if(stack.pop()!==(c==='}'?'{':'[')){start=-1;stack=[];continue;}
+      if(!stack.length){try{const v=JSON.parse(s.slice(start,i+1));if(v&&typeof v==='object'&&!Array.isArray(v))value=v;}catch{}start=-1;}
+    }
+  }
+  const reasoningOnly=!s&&/<(?:think|thinking|reasoning)(?:\s|>)/i.test(String(raw??''));
+  return {value,truncated:!value&&(start>=0||reasoningOnly)};
+}
+function readAIJSON(raw) {
+  const result=inspectJSON(raw);
+  if(!result.value)throw Error('ИИ не вернул полный JSON');
+  return result.value;
+}
+function captureAIContext(){
+  const ctx=SillyTavern.getContext(), id=getChatId(), data=loveData(), profile=cfg().genProfileId;
+  return ()=>{if(getChatId()!==id||loveData()!==data||SillyTavern.getContext().chat!==ctx.chat||cfg().genProfileId!==profile)throw Error('Чат или AI-профиль изменился — результат не применён');};
+}
+let aiRequestBusy=false;
+export async function callLLM({system,user,temperature=0.7,maxTokens=1000,kind='generation',onProgress}) {
+  const profile=getSelectedProfile();if(!profile)throw Error(apiConfigError());
+  const svc=SillyTavern?.getContext?.()?.ConnectionManagerRequestService;
+  if(!svc?.sendRequest)throw Error('Connection Manager недоступен — включи расширение Connection Manager или обнови таверну');
+  if(aiRequestBusy)throw Error('Другой AI-запрос уже выполняется');
+  const c=cfg(),assertCurrent=captureAIContext(),id=profile.id,timeout=timeoutLimit(c.genTimeoutSec);
+  const retry=c.genRetryTrunc!==false, includePreset=c.genIncludePreset!==false;
+  let usePrefill=c.genPrefill===true&&!unsupportedPrefill.has(id),useEffort=c.genNoThink===true&&!unsupportedEffort.has(id);
+  const sys=system+(c.genNoThink===true?'\nReturn the requested JSON directly; keep any reasoning brief.':'');
+  let budget=tokenLimit(kind==='analysis'?c.genAnalysisTokens:c.genMaxTokens,maxTokens);
+  const started=Date.now();
+  const notify=(label)=>{try{onProgress?.(label);}catch{}};
+  async function send(){
+    assertCurrent();let timer;
+    const remaining=timeout*1000-(Date.now()-started);if(remaining<=0)throw Error('Время ожидания AI истекло');
+    const messages=[{role:'system',content:sys},{role:'user',content:user}];
+    if(usePrefill)messages.push({role:'assistant',content:'{'});
+    const payload={temperature};if(useEffort)payload.reasoning_effort='min';
+    const pending=Promise.resolve().then(()=>svc.sendRequest(id,messages,budget,{stream:false,extractData:true,includePreset,includeInstruct:false},payload));
+    try{
+      const res=await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Время ожидания AI истекло')),remaining);})]);
+      assertCurrent();
+      const reason=String(res?.finish_reason??res?.finishReason??res?.choices?.[0]?.finish_reason??'');
+      if(BLOCKED.test(reason))throw Error('AI-провайдер отклонил запрос');
+      let raw=String(typeof res==='string'?res:(res?.content??res?.choices?.[0]?.message?.content??''));
+      if(usePrefill&&raw.trim()&&!inspectJSON(raw).value){
+        const body=cleanAIText(raw);if(/^"[^"]+"\s*:/.test(body))raw='{'+body;
+      }
+      return {raw,reason};
+    }finally{clearTimeout(timer);}
+  }
+  aiRequestBusy=true;
+  let retries=0,fallbacks=0;
+  try{
+    while(true){
+      let response;
+      try{response=await send();}
+      catch(e){
+        const root=errorChain(e);
+        if(fallbacks>=2||BLOCKED.test(root))throw e;
+        if(usePrefill&&/(prefill|assistant role|last message|last role|alternating|ending with a model|model turn|assistant message)/i.test(root)){
+          unsupportedPrefill.add(id);usePrefill=false;fallbacks++;continue;
+        }
+        if(useEffort&&/(reasoning|thinking|effort)/i.test(root)&&/(unsupported|unrecognized|unknown|invalid|not supported|not allowed)/i.test(root)){
+          unsupportedEffort.add(id);useEffort=false;fallbacks++;continue;
+        }
+        throw e;
+      }
+      const result=inspectJSON(response.raw);
+      if(result.value){assertCurrent();return JSON.stringify(result.value);}
+      if(BLOCKED.test(response.reason)||/^(?:i (?:can(?:not|'t)|am unable|must decline)|i'm sorry|sorry[,!]|не могу|извините)/i.test(cleanAIText(response.raw)))throw Error('AI-провайдер не вернул запрошенный JSON');
+      if(retry&&retries===0&&budget<16000&&(result.truncated||/^(length|max_tokens|max_output_tokens)$/i.test(response.reason))){
+        retries++;budget=Math.min(16000,budget*2);notify('Ответ оборван — повторяю с увеличенным лимитом токенов');continue;
+      }
+      if(result.truncated||/^(length|max_tokens|max_output_tokens)$/i.test(response.reason))throw Error('Ответ AI оборван — увеличь лимит токенов во вкладке AI');
+      if(!response.raw.trim())throw Error('ИИ вернул пустой ответ');
+      throw Error('ИИ не вернул полный JSON');
+    }
+  }finally{aiRequestBusy=false;}
 }
 
 export function getScopeFromUI() {
@@ -134,15 +226,12 @@ export async function generateLoveScoreWithAI(charCard, scope, chatHistory='', o
     'Reply with STRICTLY valid JSON matching this schema exactly:', ...schemaLines, '',
     ...rulesLines
   ].filter(Boolean).join('\n');
-  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.7, maxTokens:2800 });
+  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.7, maxTokens:Math.max(4000,Math.min(8000,msCount*180)), onProgress:opts.onProgress });
 }
 
 export function parseAIResponse(raw) {
   try {
-    let cleaned = raw.replace(/^```[\w]*\n?/gm,'').replace(/```$/gm,'').trim();
-    const _js = cleaned.indexOf('{'), _je = cleaned.lastIndexOf('}');
-    if (_js !== -1 && _je > _js) cleaned = cleaned.slice(_js, _je+1);
-    const p = JSON.parse(cleaned);
+    const p = readAIJSON(raw);
     const changes    = (p.changes    || []).filter(x => typeof x.delta === 'number' && x.text).map(x => ({ delta:x.delta, description:String(x.text).trim() }));
     const ranges     = (p.ranges     || []).filter(x => typeof x.min === 'number' && typeof x.max === 'number' && x.text).map(x => ({ min:x.min, max:x.max, description:String(x.text).trim() }));
     const milestones = (p.milestones || []).filter(x => typeof x.threshold === 'number' && x.text).sort((a,b) => a.threshold-b.threshold).map(x => ({ threshold:x.threshold, description:String(x.text).trim(), done:false }));
@@ -161,7 +250,7 @@ export function getChatHistory(n) {
 }
 
 // ─── AI анализ ────────────────────────────────────────────────────────────────
-export async function analyzeWithAI(charCard, chatHistory) {
+export async function analyzeWithAI(charCard, chatHistory, onProgress) {
   const c = cfg();
   const d = loveData(), lang = c.genLang === 'ru';
   const systemMsg = 'You are an expert analyst for a text-based RPG relationship tracker. Reply ONLY with valid JSON, no markdown.';
@@ -173,13 +262,12 @@ export async function analyzeWithAI(charCard, chatHistory) {
     '{"suggestedScore":<integer>,"relationType":"<one of: romance|friendship|family|obsession|rival|platonic>","analysis":"<2-3 sentences>","reasoning":"<why this score>"}',
     'RULES: suggestedScore must be integer between '+MIN_SCORE+' and '+d.maxScore+'.',
   ].join('\n');
-  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.5, maxTokens:600 });
+  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.5, maxTokens:1200, kind:'analysis', onProgress });
 }
 
 export function parseAnalyzeResponse(raw) {
   try {
-    const cleaned = raw.replace(/```json\n?/gm,'').replace(/```\n?/gm,'').trim();
-    const p = JSON.parse(cleaned);
+    const p = readAIJSON(raw);
     const validRT = Object.keys(RELATION_TYPES);
     return { suggestedScore: typeof p.suggestedScore === 'number' ? Math.round(p.suggestedScore) : null, relationType: validRT.includes(p.relationType) ? p.relationType : null, analysis: String(p.analysis||''), reasoning: String(p.reasoning||''), ok:true };
   } catch { return { suggestedScore:null, analysis:'', reasoning:'', ok:false }; }
@@ -224,7 +312,7 @@ export async function autoRegenAll(syncUI) {
   showAutoRegenStatus('⏳ Авто-обновление правил...');
   try {
     autoSnapshot('Авто-реген');
-    const raw    = await generateLoveScoreWithAI(cardText, allScope, history);
+    const raw    = await generateLoveScoreWithAI(cardText, allScope, history, {onProgress:t=>showAutoRegenStatus(escHtml(t))});
     const parsed = parseAIResponse(raw);
     if (!parsed.ok) { showAutoRegenStatus('⚠️ Не удалось разобрать ответ AI — попробуй снова'); toast('error', '💫 Авто-реген: ошибка разбора ответа AI'); return; }
     const d = loveData(); let updatedParts = [];
@@ -262,7 +350,8 @@ export async function onAnalyzeClick(syncUI, renderScoreLog, renderMilestones) {
     const n = parseInt(cfg().chatAnalysisMsgCount ?? 20);
     const history = getChatHistory(n); if (!history.trim()) { status.textContent = 'Нет сообщений в чате.'; return; }
     status.textContent = 'Анализирую '+n+' сообщений...';
-    const raw    = await analyzeWithAI(cardText, history);
+    const assertCurrent = captureAIContext();
+    const raw    = await analyzeWithAI(cardText, history, t=>status.textContent=t);
     const parsed = parseAnalyzeResponse(raw);
     if (!parsed.ok || parsed.suggestedScore === null) { status.textContent = raw.slice(0,150); return; }
     status.textContent = '';
@@ -283,12 +372,14 @@ export async function onAnalyzeClick(syncUI, renderScoreLog, renderMilestones) {
         +'<button id="ls-analyze-apply" class="menu_button" style="margin-top:8px;width:100%"><i class="fa-solid fa-check"></i> Применить счёт '+parsed.suggestedScore+'</button>';
       document.getElementById('ls-rt-confirm-btn')?.addEventListener('click', function() {
         const d = loveData();
+        try{assertCurrent();}catch(e){toast('warning',e.message);return;}
         d.relationType = this.dataset.rt || 'neutral';
         reanchorSnapshots(d, { relationType: d.relationType });
         saveSettingsDebounced(); if (syncUI) syncUI();
         toast('success', 'Тип: '+(RELATION_TYPES[this.dataset.rt]?.label || ''));
       });
       document.getElementById('ls-analyze-apply')?.addEventListener('click', () => {
+        try{assertCurrent();}catch(e){toast('warning',e.message);return;}
         const d = loveData(), prev = d.score;
         d.score = Math.max(MIN_SCORE, Math.min(parsed.suggestedScore, d.maxScore));
         const delta = d.score - prev;
@@ -322,7 +413,7 @@ export async function onGenerateClick(syncUI) {
     const _genHistory = _genMsgN > 0 ? getChatHistory(_genMsgN) : '';
     const _genRt = document.getElementById('ls-gen-reltype')?.value || loveData().relationType || '';
     status.textContent = _genHistory ? 'Читаю '+_genMsgN+' сообщ. + источник...' : 'Читаю источник...';
-    const raw    = await generateLoveScoreWithAI(cardText, scope, _genHistory, { relationType: _genRt });
+    const raw    = await generateLoveScoreWithAI(cardText, scope, _genHistory, { relationType: _genRt, onProgress:t=>status.textContent=t });
     const parsed = parseAIResponse(raw);
     if (!parsed.ok) { status.textContent = 'Ошибка разбора: '+raw.slice(0,120); return; }
     const d = loveData();
@@ -371,16 +462,16 @@ export async function onGenerateEventsClick(syncUI) {
     if (src.error) { setStat(src.error); return; }
     autoSnapshot('До генерации событий');
     // Чтобы события до msMax реально срабатывали, поднимаем максимум (но не понижаем)
-    if (msMax > (d.maxScore || 0)) { d.maxScore = msMax; cfg().maxScore = msMax; toast('info', 'Максимум поднят до '+msMax+' (чтобы события срабатывали)'); }
     const _msgN = parseInt(cfg().chatAnalysisMsgCount ?? 0);
     const _history = _msgN > 0 ? getChatHistory(_msgN) : '';
     const _rt = document.getElementById('ls-gen-reltype')?.value || d.relationType || '';
     setStat('Генерирую события до '+msMax+'...');
     const scope  = { changes:false, positiveRanges:false, negativeRanges:false, milestones:true, suggestedMax:false };
-    const raw    = await generateLoveScoreWithAI(src.cardText, scope, _history, { milestoneMax: msMax, milestoneCount: msCount, relationType: _rt });
+    const raw    = await generateLoveScoreWithAI(src.cardText, scope, _history, { milestoneMax: msMax, milestoneCount: msCount, relationType: _rt, onProgress:setStat });
     const parsed = parseAIResponse(raw);
     if (!parsed.ok)               { setStat('Ошибка разбора: '+raw.slice(0,120)); return; }
     if (!parsed.milestones.length){ setStat('ИИ не вернул события — попробуй снова.'); return; }
+    if (msMax > (d.maxScore || 0)) { d.maxScore = msMax; cfg().maxScore = msMax; toast('info', 'Максимум поднят до '+msMax+' (чтобы события срабатывали)'); }
     d.milestones = parsed.milestones;
     saveSettingsDebounced(); updatePromptInjection(); if (syncUI) syncUI();
     const top = parsed.milestones[parsed.milestones.length-1]?.threshold ?? msMax;
@@ -391,7 +482,7 @@ export async function onGenerateEventsClick(syncUI) {
 }
 
 // ─── Генерация маршрутов (веток по типу отношений) ────────────────────────────
-export async function generateRoutesWithAI(charCard, chatHistory='') {
+export async function generateRoutesWithAI(charCard, chatHistory='', onProgress) {
   const c = cfg();
   const lang = c.genLang || 'ru', langLabel = lang === 'ru' ? 'Russian' : 'English';
   const userNotes = (c.genUserNotes || '').trim();
@@ -414,15 +505,12 @@ export async function generateRoutesWithAI(charCard, chatHistory='') {
     '- name and description written in '+langLabel+'.',
     ...(userNotes ? ['', 'SPECIAL USER INSTRUCTIONS (priority):', userNotes] : [])
   ].join('\n');
-  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.8, maxTokens:2400 });
+  return await callLLM({ system:systemMsg, user:userMsg, temperature:0.8, maxTokens:4000, onProgress });
 }
 
 export function parseRoutesResponse(raw) {
   try {
-    let cleaned = raw.replace(/^```[\w]*\n?/gm,'').replace(/```$/gm,'').trim();
-    const s = cleaned.indexOf('{'), e = cleaned.lastIndexOf('}');
-    if (s !== -1 && e > s) cleaned = cleaned.slice(s, e+1);
-    const p = JSON.parse(cleaned);
+    const p = readAIJSON(raw);
     const valid = Object.keys(RELATION_TYPES);
     const routes = (p.routes || [])
       .filter(r => r && r.name && r.description && valid.includes(r.relationType))
@@ -444,7 +532,7 @@ export async function onGenerateRoutesClick(syncUI) {
     const _msgN = parseInt(cfg().chatAnalysisMsgCount ?? 0);
     const _history = _msgN > 0 ? getChatHistory(_msgN) : '';
     setStat('Генерирую ветки по типам...');
-    const raw    = await generateRoutesWithAI(src.cardText, _history);
+    const raw    = await generateRoutesWithAI(src.cardText, _history, setStat);
     const parsed = parseRoutesResponse(raw);
     if (!parsed.ok)            { setStat('Ошибка разбора: '+raw.slice(0,120)); return; }
     if (!parsed.routes.length) { setStat('ИИ не вернул маршруты — попробуй снова.'); return; }

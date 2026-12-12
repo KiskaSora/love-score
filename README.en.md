@@ -10,7 +10,7 @@
 
 | ♡ Love Score Classic | ♥ Love Score 2.0 |
 | :--- | :--- |
-| **Stable · 1.16.2** | **Beta · in development** |
+| **Stable · 1.16.3** | **Beta · in development** |
 | Familiar rules, routes, events, game modes and presets. | A new relationship engine, emotional scales, relationship memory and character dossiers. |
 | Recommended for regular roleplay. Installed by default. | For users who want to explore new mechanics and help test them. |
 | [**Classic documentation ↓**](#-installation) · [Source](https://github.com/KiskaSora/love-score/tree/classic) | [**Beta documentation and installation →**](https://github.com/KiskaSora/love-score/tree/beta) |
@@ -31,6 +31,13 @@
 4. Install and reload the page.
 
 Already have Love Score? Use **Manage extensions** to update your existing copy or switch its branch. No need to install Classic again. Reload after switching branches. [SillyTavern instructions](https://docs.sillytavern.app/extensions/).
+
+## What's new in Classic 1.16.3
+
+- AI request settings: token limits, timeout, truncated JSON retry, optional prefill and brief reasoning.
+- One automatic retry with double the token limit (up to 16,000); additional requests consume tokens. Moderation errors are not retried.
+- More robust JSON extraction; results are discarded if the chat or profile changes. Event maximum changes only after successful generation.
+- Default timeout: 180 seconds for the entire operation, including retry. Provider limits still apply.
 
 ## What's new in Classic 1.16.2
 

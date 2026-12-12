@@ -701,6 +701,20 @@ export function settingsPanelHTML() {
       <button type="button" id="ls-refresh-profiles" class="menu_button ls-refresh-btn" title="Обновить список профилей"><i class="fa-solid fa-sync"></i></button>
     </div>
     <div class="ls-hint">Берёт сохранённые подключения из Connection Manager таверны (API, ключ и модель уже настроены там). Ничего вводить не нужно. Если список пуст — создай профиль в Connection Manager.</div>
+    <details class="ls-card" style="display:block;margin:8px 0;padding:9px;min-width:0;">
+      <summary style="cursor:pointer;font-size:12px;font-weight:600;"><i class="fa-solid fa-sliders" style="margin-right:5px;"></i><span>Настройки AI-запросов</span></summary>
+      <div class="ls-hint" style="margin:7px 0;">Если ответ обрывается, расширение может повторить запрос с большим лимитом. Повтор расходует дополнительные токены.</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:7px;">
+        <label><span>Токены генерации</span><input id="ls-gen-token-limit" type="number" min="0" max="16000" step="100" class="ls-api-field" style="width:100%;box-sizing:border-box;" value="${Number(c.genMaxTokens)||0}"></label>
+        <label><span>Токены анализа</span><input id="ls-gen-analysis-limit" type="number" min="0" max="16000" step="100" class="ls-api-field" style="width:100%;box-sizing:border-box;" value="${Number(c.genAnalysisTokens)||0}"></label>
+        <label><span>Ожидание (сек.)</span><select id="ls-gen-timeout" style="width:100%;">${[45,90,180,300].map(n=>`<option value="${n}"${n===(Number(c.genTimeoutSec)||180)?' selected':''}>${n}</option>`).join('')}</select></label>
+      </div>
+      <div class="ls-hint">0 = автоматический лимит токенов</div>
+      <label class="checkbox_label"><input type="checkbox" id="ls-gen-retry-trunc"${c.genRetryTrunc!==false?' checked':''}><span>Повторить оборванный JSON</span></label>
+      <label class="checkbox_label"><input type="checkbox" id="ls-gen-include-preset"${c.genIncludePreset!==false?' checked':''}><span>Использовать пресет подключения</span></label>
+      <label class="checkbox_label"><input type="checkbox" id="ls-gen-prefill"${c.genPrefill===true?' checked':''}><span>Префилл JSON (если поддерживается)</span></label>
+      <label class="checkbox_label"><input type="checkbox" id="ls-gen-nothink"${c.genNoThink===true?' checked':''}><span>Краткое рассуждение (если поддерживается)</span></label>
+    </details>
     <div class="ls-section-title" style="margin-top:10px;"><i class="fa-solid fa-database" style="margin-right:6px;opacity:.7;"></i>Источник данных</div>
     <div class="ls-hint">Выбери один или оба — ИИ получит всю инфу вместе.</div>
     <div class="ls-source-grid">
@@ -1438,6 +1452,8 @@ export function syncUI() {
   const sz = el('ls-size'), lb = el('ls-size-label'); if (sz) { sz.value = c.widgetSize||64; if(lb) lb.textContent=(c.widgetSize||64)+'px'; }
   const rRu = el('ls-lang-ru'), rEn = el('ls-lang-en'), lang = c.genLang||'ru';
   if (rRu) rRu.checked = lang === 'ru'; if (rEn) rEn.checked = lang === 'en';
+  for(const [id,k,def] of [['ls-gen-token-limit','genMaxTokens',0],['ls-gen-analysis-limit','genAnalysisTokens',0],['ls-gen-timeout','genTimeoutSec',180]]){const e=el(id);if(e&&document.activeElement!==e)e.value=c[k]??def;}
+  for(const [id,k,def] of [['ls-gen-retry-trunc','genRetryTrunc',true],['ls-gen-include-preset','genIncludePreset',true],['ls-gen-prefill','genPrefill',false],['ls-gen-nothink','genNoThink',false]]){const e=el(id);if(e)e.checked=c[k]??def;}
   const nt = el('ls-gen-notes'); if (nt && document.activeElement !== nt) nt.value = c.genUserNotes||'';
   const sc = c.genScope || defaultSettings.genScope;
   const scMap = {'ls-scope-changes':'changes','ls-scope-pos-ranges':'positiveRanges','ls-scope-neg-ranges':'negativeRanges','ls-scope-milestones':'milestones','ls-scope-max':'suggestedMax'};
@@ -1674,6 +1690,9 @@ export function bindMainEvents() {
     document.querySelectorAll('.ls-rt-select.ls-rt-open').forEach(s=>s.classList.remove('ls-rt-open'));
   });
   // AI events
+  for(const [id,k] of [['#ls-gen-token-limit','genMaxTokens'],['#ls-gen-analysis-limit','genAnalysisTokens']])$(document).off('change',id).on('change',id,function(){const n=Number(this.value);cfg()[k]=Number.isFinite(n)&&n>=200?Math.min(16000,Math.round(n)):0;this.value=cfg()[k];saveSettingsDebounced();});
+  $(document).off('change','#ls-gen-timeout').on('change','#ls-gen-timeout',function(){cfg().genTimeoutSec=Number(this.value)||180;saveSettingsDebounced();});
+  for(const [id,k] of [['#ls-gen-retry-trunc','genRetryTrunc'],['#ls-gen-include-preset','genIncludePreset'],['#ls-gen-prefill','genPrefill'],['#ls-gen-nothink','genNoThink']])$(document).off('change',id).on('change',id,function(){cfg()[k]=this.checked;saveSettingsDebounced();});
   $(document).off('change','#ls-gen-profile-select').on('change','#ls-gen-profile-select', function(){cfg().genProfileId=this.value;saveSettingsDebounced();});
   $(document).off('click','#ls-refresh-profiles').on('click','#ls-refresh-profiles', function(){
     const sel=document.getElementById('ls-gen-profile-select'); if(!sel) return;

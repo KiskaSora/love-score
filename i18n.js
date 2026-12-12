@@ -35,6 +35,24 @@ const CYR = /[А-Яа-яЁё]/;
 // ─── Словарь RU → EN ─────────────────────────────────────────────────────────
 // Ключ — точная русская строка (текст узла, значение атрибута или текст тоста).
 export const DICT = {
+  "Настройки AI-запросов": "AI request settings",
+  "Если ответ обрывается, расширение может повторить запрос с большим лимитом. Повтор расходует дополнительные токены.": "If a response is truncated, the extension can retry with a higher limit. Retries consume additional tokens.",
+  "Токены генерации": "Generation tokens",
+  "Токены анализа": "Analysis tokens",
+  "Ожидание (сек.)": "Timeout (sec.)",
+  "0 = автоматический лимит токенов": "0 = automatic token limit",
+  "Повторить оборванный JSON": "Retry truncated JSON",
+  "Использовать пресет подключения": "Use connection preset",
+  "Префилл JSON (если поддерживается)": "JSON prefill (if supported)",
+  "Краткое рассуждение (если поддерживается)": "Brief reasoning (if supported)",
+  "Ответ оборван — повторяю с увеличенным лимитом токенов": "Response truncated — retrying with a larger token limit",
+  "Время ожидания AI истекло": "AI request timed out",
+  "Ответ AI оборван — увеличь лимит токенов во вкладке AI": "AI response truncated — increase the token limit in the AI tab",
+  "ИИ не вернул полный JSON": "AI did not return a complete JSON object",
+  "AI-провайдер отклонил запрос": "AI provider rejected the request",
+  "AI-провайдер не вернул запрошенный JSON": "AI provider did not return the requested JSON",
+  "Чат или AI-профиль изменился — результат не применён": "Chat or AI profile changed — result not applied",
+  "Другой AI-запрос уже выполняется": "Another AI request is already in progress",
   // ── Профили API ──
   'Теперь API берётся из профилей таверны. Старые Endpoint и API Key удалены из настроек — выбери профиль во вкладке AI.': 'The API now comes from tavern connection profiles. Your old Endpoint and API Key were removed from settings — pick a profile in the AI tab.',
   'Профиль подключения': 'Connection profile',

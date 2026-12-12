@@ -52,6 +52,7 @@ export const defaultSettings = {
   widgetPos: null, widgetSize: 64, heartStyle: 'svg', appearancePalette:'pastel', widgetGlow:true, widgetVisible:true, dashboardHeart:true,
   lastCheckedMessageId: null, chatLoveData: {},
   genProfileId: '', genLang: 'ru', genUserNotes: '',
+   genMaxTokens:0, genAnalysisTokens:0, genTimeoutSec:180, genRetryTrunc:true, genIncludePreset:true, genPrefill:false, genNoThink:false,
   genScope: { changes: true, positiveRanges: true, negativeRanges: true, milestones: true, suggestedMax: true },
   chatAnalysisMsgCount: 20,
   milestoneMinMsgs: 6,          // событие не чаще раза в N ответов ИИ (0 = без гейта)
