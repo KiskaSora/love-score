@@ -3,7 +3,7 @@ import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, defaultSettings
 import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearancePalette, appearanceColors, paletteHeartColor, applyAppearance, heartColor, heartStroke, HEART_P } from './heart.js';
 import { updatePromptInjection, buildPrompt }            from './prompt.js';
 import { presetList, isPresetRecord, savePreset, importPresetFromJSON, exportPresetJSON, deletePreset, loadPresetUI, autoSnapshot, saveCharProfile, deleteCharProfile, applyCharProfileToCurrentChat } from './state.js';
-import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, onGenerateClick, onGenerateEventsClick, onGenerateRoutesClick, onAnalyzeClick, getConnectionProfiles, autoRegenAll, showAutoRegenStatus, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
+import { ensureLorebooksForUI, renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, onGenerateClick, onGenerateEventsClick, onGenerateRoutesClick, onAnalyzeClick, getConnectionProfiles, autoRegenAll, showAutoRegenStatus, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
 import { observeTree, tr } from './i18n.js';
 
 // ─── Стили ────────────────────────────────────────────────────────────────────
@@ -1475,7 +1475,7 @@ export function syncUI() {
   renderChanges(); renderInterps(); renderMilestones(); renderScoreLog(); renderScars(); renderSparkline(); renderRoutes(); renderPresets();
   renderHeaderDash();
   if (cfg().groupMode) renderGroupNpcs();
-  _updateGenLbCounter(); _syncSourceCards();
+  _updateGenLbCounter(); _syncSourceCards(); void ensureLorebooksForUI();
   refreshWidget();
 }
 
@@ -1725,7 +1725,7 @@ export function bindMainEvents() {
     const panel=document.getElementById('ls-gen-lb-panel'),lbLbl=document.getElementById('ls-src-lb-label');
     if(panel) panel.style.display='none'; if(lbLbl) lbLbl.classList.remove('ls-source-card-open');
   });
-  $(document).off('click','#ls-gen-lb-refresh').on('click','#ls-gen-lb-refresh', function(){renderGenLorebookPicker();toast('info','Список обновлён');});
+  $(document).off('click','#ls-gen-lb-refresh').on('click','#ls-gen-lb-refresh', async function(){await renderGenLorebookPicker();});
   $(document).off('change','#ls-autosuggest-enabled').on('change','#ls-autosuggest-enabled', function(){
     cfg().autoSuggestEnabled=this.checked; cfg()._autoSuggestMsgCounter=0; saveSettingsDebounced();
     toast('info', this.checked?'Авто-регенерация включена':'Авто-регенерация выключена');

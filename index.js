@@ -4,7 +4,7 @@ import { EXT_NAME, defaultSettings, cfg, pruneEmptyChatData } from './config.js'
 import { injectStyles, syncUI, bindMainEvents, renderDebug, openLoveScorePanel } from './ui.js';
 import { createWidget, refreshWidget } from './heart.js';
 import { updatePromptInjection, onMessageReceived, onMessageDeleted, onSwipeGenerationStart, onMessageSwiped, onChatCompletionPromptReady, onTextPromptReady, onGroupGenerationStart, resetGroupSpeaker, setRosterRenderHook, onStreamToken, resetStreamBuf } from './prompt.js';
-import { renderGroupNpcs, showAutoRegenStatus, autoRegenAll } from './ai.js';
+import { refreshLorebookViews, renderGroupNpcs, showAutoRegenStatus, autoRegenAll } from './ai.js';
 import { renderScoreLog, renderMilestones } from './ui.js';
 import { tr } from './i18n.js';
 
@@ -102,7 +102,11 @@ jQuery(() => {
       onMessageDeleted(newLen, () => { refreshWidget(); syncUI(); renderScoreLog(); renderMilestones(); renderGroupNpcs(); })
     );
 
+    for (const ev of [event_types.WORLDINFO_SETTINGS_UPDATED, event_types.WORLDINFO_UPDATED, event_types.CHARACTER_EDITED, event_types.PERSONA_CHANGED, event_types.PERSONA_UPDATED]) {
+      if (ev) eventSource.on(ev, refreshLorebookViews);
+    }
     if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, () => {
+      refreshLorebookViews();
       resetGroupSpeaker();
       cfg().lastCheckedMessageId = null;
       cfg()._autoSuggestMsgCounter = 0;

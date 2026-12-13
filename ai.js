@@ -1,3 +1,4 @@
+import * as WI from '../../../world-info.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, loveData, chatLoveData, MIN_SCORE, RELATION_TYPES, toast, escHtml, addToLog, reanchorSnapshots, getChatId } from './config.js';
 import { _h2r }        from './heart.js';
@@ -294,6 +295,7 @@ export async function autoRegenAll(syncUI) {
   const msgN    = Math.max(0, parseInt(c.chatAnalysisMsgCount ?? 20));
   const history = msgN > 0 ? getChatHistory(msgN) : '';
   const useCard = c.genUseCard !== false;
+  try { await refreshSelectedLorebooks(); } catch (e) { toast('warning', e.message); return; }
   const lbText  = getLorebookTextForGen();
   const hasLb   = lbText.trim().length > 0;
   if (!useCard && !hasLb) {
@@ -341,6 +343,7 @@ export async function onAnalyzeClick(syncUI, renderScoreLog, renderMilestones) {
   status.textContent = 'Запрос к API...'; if (result) result.style.display = 'none';
   try {
     const useCard = cfg().genUseCard !== false;
+    await refreshSelectedLorebooks();
     const lbText  = getLorebookTextForGen();
     const hasLb   = lbText.trim().length > 0;
     if (!useCard && !hasLb) { status.textContent = 'Выбери хотя бы один источник (карточка или лорбук).'; return; }
@@ -403,6 +406,7 @@ export async function onGenerateClick(syncUI) {
     if (!scope.changes && !scope.positiveRanges && !scope.negativeRanges && !scope.milestones) { status.textContent = 'Выбери хотя бы одну секцию.'; return; }
     autoSnapshot('До генерации');
     const useCard = cfg().genUseCard !== false;
+    await refreshSelectedLorebooks();
     const lbText  = getLorebookTextForGen();
     const hasLb   = lbText.trim().length > 0;
     if (!useCard && !hasLb) { status.textContent = 'Выбери хотя бы один источник (карточка или лорбук).'; return; }
@@ -434,8 +438,9 @@ export async function onGenerateClick(syncUI) {
 }
 
 // Собрать текст-источник (карточка + лорбук) по настройкам вкладки AI
-function gatherGenSource() {
+async function gatherGenSource() {
   const useCard = cfg().genUseCard !== false;
+  await refreshSelectedLorebooks();
   const lbText  = getLorebookTextForGen();
   const hasLb   = lbText.trim().length > 0;
   if (!useCard && !hasLb) return { error: 'Выбери источник (карточка или лорбук) во вкладке AI.' };
@@ -459,7 +464,7 @@ export async function onGenerateEventsClick(syncUI) {
   btn.disabled = true; const _btnHtml = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Генерирую...';
   setStat('Обращаюсь к API...');
   try {
-    const src = gatherGenSource();
+    const src = await gatherGenSource();
     if (src.error) { setStat(src.error); return; }
     autoSnapshot('До генерации событий');
     // Чтобы события до msMax реально срабатывали, поднимаем максимум (но не понижаем)
@@ -527,7 +532,7 @@ export async function onGenerateRoutesClick(syncUI) {
   btn.disabled = true; const _btnHtml = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Генерирую...';
   setStat('Обращаюсь к API...');
   try {
-    const src = gatherGenSource();
+    const src = await gatherGenSource();
     if (src.error) { setStat(src.error); return; }
     autoSnapshot('До генерации маршрутов');
     const _msgN = parseInt(cfg().chatAnalysisMsgCount ?? 0);
@@ -548,40 +553,105 @@ export async function onGenerateRoutesClick(syncUI) {
 }
 
 // ─── Лорбук ───────────────────────────────────────────────────────────────────
+// Read the actual bindings, not the original character-card export.
+function lorebookBinding() {
+  const ctx = globalThis.SillyTavern?.getContext?.();
+  if (!ctx) return { ctx:null, key:'', names:[] };
+  const names = new Set();
+  const add = name => { if (typeof name === 'string' && name.trim()) names.add(name); };
+  const settings = WI.world_info || {};
+  const chars = [];
+  if (ctx.groupId != null && ctx.groupId !== '') {
+    const group = ctx.groups?.find(g => String(g.id) === String(ctx.groupId));
+    for (const avatar of group?.members || []) {
+      const member = ctx.characters?.find(c => c.avatar === avatar);
+      if (member) chars.push(member);
+    }
+  }
+  if (!chars.length && ctx.characters?.[ctx.characterId]) chars.push(ctx.characters[ctx.characterId]);
+  for (const char of chars) {
+    add(char.data?.extensions?.world);
+    const filename = char.avatar?.replace(/\.[^/.]+$/, '');
+    if (filename) for (const extra of settings.charLore || []) {
+      if (extra.name === filename) for (const name of extra.extraBooks || []) add(name);
+    }
+  }
+  for (const name of WI.selected_world_info || settings.globalSelect || []) add(name);
+  add(ctx.chatMetadata?.world_info);
+  add(ctx.powerUserSettings?.persona_description_lorebook);
+  let chat = '';
+  try { chat = ctx.getCurrentChatId?.() ?? ''; } catch {}
+  const books = [...names];
+  return { ctx, names:books, key:JSON.stringify([ctx.groupId, ctx.characterId, chat, chars.map(c=>c.avatar), books]) };
+}
+
+let loreCache = { key:null, entries:[], failed:[] };
+let lorePending = null;
+let loreEpoch = 0;
 export function getLorebooks() {
-  const entries = [];
-  try {
-    const ctx = SillyTavern?.getContext?.(); if (!ctx) return entries;
-    const charIdx = ctx.characterId;
-    const char    = Array.isArray(ctx.characters) ? ctx.characters[charIdx] : null;
-    const embedded = char?.data?.character_book?.entries || char?.character_book?.entries || [];
-    embedded.forEach((e,i) => {
-      const label = e.comment?.trim() || (e.keys||[]).filter(Boolean).join(', ') || ('Запись '+(i+1));
-      entries.push({ source:'embedded', label, content:e.content||'', keys:e.keys||[], id:'emb_'+i });
-    });
-    const wi = ctx.worldInfo;
-    if (wi) {
-      const wiEntries = wi.entries ? Object.values(wi.entries) : (Array.isArray(wi) ? wi : []);
-      wiEntries.forEach((e,i) => {
-        const label = e.comment?.trim() || (e.key||e.keys||[]).join?.(',') || ('WI '+(i+1));
-        const src   = e.world || e.book || 'worldinfo';
-        entries.push({ source:src, label, content:e.content||'', keys:e.key||e.keys||[], id:'wi_'+i });
-      });
-    }
-    if (typeof ctx.getWorldInfo === 'function') {
+  return loreCache.key === lorebookBinding().key ? loreCache.entries : [];
+}
+export function invalidateLorebooks() {
+  loreEpoch++;
+  loreCache = { key:null, entries:[], failed:[] };
+  lorePending = null;
+}
+export async function refreshLorebooks() {
+  const binding = lorebookBinding();
+  if (!binding.ctx) return [];
+  if (lorePending?.key === binding.key) return lorePending.promise;
+  const epoch = ++loreEpoch;
+  const pending = { key:binding.key, promise:null };
+  lorePending = pending;
+  pending.promise = (async () => {
+    const failed = [];
+    const lists = await Promise.all(binding.names.map(async name => {
       try {
-        const wData = ctx.getWorldInfo();
-        if (wData?.entries) {
-          Object.values(wData.entries).forEach((e,i) => {
-            const label = e.comment?.trim() || (e.key||[]).join(', ') || ('WI2 '+(i+1));
-            if (!entries.find(x => x.content === e.content))
-              entries.push({ source:e.world||'worldinfo', label, content:e.content||'', keys:e.key||[], id:'wi2_'+i });
-          });
-        }
-      } catch {}
-    }
-  } catch {}
-  return entries;
+        const book = await WI.loadWorldInfo(name);
+        if (!book?.entries || typeof book.entries !== 'object') throw new Error('Book unavailable');
+        return Object.entries(book.entries).flatMap(([uid,e]) => {
+          if (!e || typeof e !== 'object') return [];
+          const rawKeys = e.key ?? e.keys ?? [];
+          const keys = (Array.isArray(rawKeys) ? rawKeys : [rawKeys]).filter(k=>typeof k==='string' && k.trim());
+          const label = (typeof e.comment==='string' && e.comment.trim()) || keys.join(', ') || ('Запись '+uid);
+          return [{ source:name, label, content:typeof e.content==='string'?e.content:'', keys,
+            id:'lb_'+encodeURIComponent(JSON.stringify([name,String(e.uid ?? e.id ?? uid)])) }];
+        });
+      } catch (error) {
+        failed.push(name);
+        console.warn('[Love Score] Cannot load lorebook:', name, error);
+        return [];
+      }
+    }));
+    if (epoch !== loreEpoch || lorebookBinding().key !== binding.key) return null;
+    const entries = [...new Map(lists.flat().map(e=>[e.id,e])).values()];
+    loreCache = { key:binding.key, entries, failed };
+    return entries;
+  })();
+  try { return await pending.promise; }
+  finally { if (lorePending === pending) lorePending = null; }
+}
+
+export async function ensureLorebooksForUI() {
+  if (loreCache.key === lorebookBinding().key) return;
+  if (await refreshLorebooks() !== null) _updateGenLbCounter();
+}
+
+export function refreshLorebookViews() {
+  invalidateLorebooks();
+  const scan = document.getElementById('ls-scan-result');
+  if (scan) { scan.style.display='none'; scan.innerHTML=''; }
+  const gen = document.getElementById('ls-gen-lb-panel');
+  const npc = document.getElementById('ls-lorebook-picker');
+  if (gen && gen.style.display !== 'none') void renderGenLorebookPicker();
+  if (npc && npc.style.display !== 'none') void renderLorebookPicker();
+  if (document.getElementById('ls-panel-inner')) void ensureLorebooksForUI();
+}
+
+async function refreshSelectedLorebooks() {
+  if (!(cfg().genLorebookEntryIds || []).length) return;
+  if (await refreshLorebooks() === null) throw new Error('Чат или лорбук изменился — повтори запрос.');
+  if (loreCache.failed.length) throw new Error('Не удалось загрузить лорбуки: '+loreCache.failed.join(', '));
 }
 
 export function _getValidLbIds() {
@@ -635,18 +705,22 @@ export function getLorebookTextForGen() {
   return selected.map(e => `[${e.label}]\n${e.content || ''}`).join('\n\n---\n\n');
 }
 
-export function renderGenLorebookPicker() {
+export async function renderGenLorebookPicker() {
   const ct = document.getElementById('ls-gen-lb-list'); if (!ct) return;
-  const entries  = getLorebooks();
+  ct.textContent = 'Загрузка лорбуков…';
+  const entries = await refreshLorebooks();
+  if (entries === null || document.getElementById('ls-gen-lb-list') !== ct) return;
+  if (loreCache.failed.length) toast('warning', 'Не удалось загрузить лорбуки: '+loreCache.failed.join(', '));
   const selected = new Set(cfg().genLorebookEntryIds || []);
   if (!entries.length) {
+    _updateGenLbCounter();
     ct.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:20px 12px;opacity:.35;text-align:center;">
       <i class="fa-solid fa-book-open" style="font-size:22px;"></i>
       <div style="font-size:11px;font-style:italic;line-height:1.5;">Нет записей — подключи лорбук к персонажу</div>
     </div>`;
     return;
   }
-  const groups = {};
+  const groups = Object.create(null);
   entries.forEach(e => { (groups[e.source] || (groups[e.source] = [])).push(e); });
   ct.innerHTML = Object.entries(groups).map(([src, ents]) => {
     const srcLabel   = src === 'embedded' ? 'Встроенный лорбук' : src;
@@ -690,26 +764,29 @@ export function renderGenLorebookPicker() {
     ev.preventDefault();
     const src = this.dataset.src;
     const ids = new Set(cfg().genLorebookEntryIds || []);
-    ct.querySelectorAll(`.ls-gen-lb-cb[data-src="${src}"]`).forEach(cb => { ids.add(cb.dataset.lbid); cb.checked = true; });
+    ct.querySelectorAll(".ls-gen-lb-cb").forEach(cb => { if (cb.dataset.src !== src) return; ids.add(cb.dataset.lbid); cb.checked = true; });
     cfg().genLorebookEntryIds = [...ids]; saveSettingsDebounced(); renderGenLorebookPicker();
   });
   $(ct).off('click','.ls-gen-lb-sel-none').on('click','.ls-gen-lb-sel-none', function(ev) {
     ev.preventDefault();
     const src = this.dataset.src;
     const ids = new Set(cfg().genLorebookEntryIds || []);
-    ct.querySelectorAll(`.ls-gen-lb-cb[data-src="${src}"]`).forEach(cb => { ids.delete(cb.dataset.lbid); cb.checked = false; });
+    ct.querySelectorAll(".ls-gen-lb-cb").forEach(cb => { if (cb.dataset.src !== src) return; ids.delete(cb.dataset.lbid); cb.checked = false; });
     cfg().genLorebookEntryIds = [...ids]; saveSettingsDebounced(); renderGenLorebookPicker();
   });
 }
 
-export function renderLorebookPicker() {
+export async function renderLorebookPicker() {
   const ct = document.getElementById('ls-lorebook-picker-list'); if (!ct) return;
-  const entries = getLorebooks();
+  ct.textContent = 'Загрузка лорбуков…';
+  const entries = await refreshLorebooks();
+  if (entries === null || document.getElementById('ls-lorebook-picker-list') !== ct) return;
+  if (loreCache.failed.length) toast('warning', 'Не удалось загрузить лорбуки: '+loreCache.failed.join(', '));
   if (!entries.length) {
     ct.innerHTML = '<div class="ls-group-empty" style="padding:10px;"><i class="fa-solid fa-book-open" style="margin-right:6px;opacity:.4;"></i>Нет записей — убедись что у персонажа есть лорбук</div>';
     return;
   }
-  const groups = {};
+  const groups = Object.create(null);
   entries.forEach(e => { (groups[e.source] || (groups[e.source] = [])).push(e); });
   ct.innerHTML = Object.entries(groups).map(([src, ents]) =>
     `<div class="ls-lb-group">
@@ -721,10 +798,13 @@ export function renderLorebookPicker() {
       </div>`).join('')}
     </div>`
   ).join('');
-  $(ct).off('click','.ls-lb-add-btn').on('click','.ls-lb-add-btn', function(ev) {
+  $(ct).off('click','.ls-lb-add-btn').on('click','.ls-lb-add-btn', async function(ev) {
     ev.stopPropagation();
     const id    = this.dataset.lbid;
-    const entry = getLorebooks().find(e => e.id === id); if (!entry) return;
+    const latest = await refreshLorebooks();
+    const entry = latest?.find(e=>e.id===id);
+    if (!entry || !this.isConnected || this.disabled) { toast('warning', 'Лорбук изменился — открой список заново.'); return; }
+    this.disabled = true;
     const firstName = (entry.keys||[]).find(k=>k.trim()) || entry.label || 'NPC';
     const npc = mkNpc({ name:firstName, nameEn:firstName, description:entry.content, fromLorebook:true, skipDescInject:true });
     const ld  = chatLoveData(); if (!ld.groupNpcs) ld.groupNpcs = [];
@@ -926,11 +1006,14 @@ function _lbEntryPersonScore(entry) {
   return score;
 }
 
-export function scanChatForNpcs() {
+export async function scanChatForNpcs() {
   const box = document.getElementById('ls-scan-result'); if (!box) return;
+  box.style.display='block'; box.textContent='Загрузка лорбуков…';
+  const entries = await refreshLorebooks();
+  if (entries === null || document.getElementById('ls-scan-result') !== box) return;
+  if (loreCache.failed.length) toast('warning', 'Не удалось загрузить лорбуки: '+loreCache.failed.join(', '));
   const ld   = chatLoveData();
   const existingNames = new Set((ld.groupNpcs||[]).map(n => (n.name||'').toLowerCase().trim()));
-  const entries = getLorebooks();
   if (!entries.length) { box.style.display='block'; box.innerHTML='<i class="fa-solid fa-circle-info" style="margin-right:5px;opacity:.5;"></i>Нет записей в лорбуке.'; return; }
   let chatText = '';
   try { const ctx=SillyTavern?.getContext?.(); if(ctx?.chat?.length) chatText=ctx.chat.map(m=>(m.mes||'')).join('\n').toLowerCase(); } catch {}
@@ -956,9 +1039,12 @@ export function scanChatForNpcs() {
         <button class="menu_button ls-scan-add-btn" data-lbid="${escHtml(e.id)}" style="flex-shrink:0;padding:3px 9px!important;font-size:11px!important;"><i class="fa-solid fa-plus"></i> Добавить</button>
       </div>`;
     }).join('');
-  $(box).off('click','.ls-scan-add-btn').on('click','.ls-scan-add-btn', function() {
+  $(box).off('click','.ls-scan-add-btn').on('click','.ls-scan-add-btn', async function() {
     const id    = this.dataset.lbid;
-    const entry = getLorebooks().find(e=>e.id===id); if (!entry) return;
+    const latest = await refreshLorebooks();
+    const entry = latest?.find(e=>e.id===id);
+    if (!entry || !this.isConnected || this.disabled) { toast('warning', 'Лорбук изменился — открой список заново.'); return; }
+    this.disabled = true;
     const firstName = (entry.keys||[]).find(k=>k.trim()) || entry.label || 'NPC';
     const npc = mkNpc({ name:firstName, nameEn:firstName, description:entry.content, fromLorebook:true, skipDescInject:true });
     const ld2 = chatLoveData(); if (!ld2.groupNpcs) ld2.groupNpcs = [];
