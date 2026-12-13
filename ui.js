@@ -6,7 +6,7 @@ import { refreshWidget, pulseWidget, flipWidget, applyWidgetSize, _h2r, appearan
 import { BOUTIQUE_STYLES, isBoutique, BOUTIQUE_CSS, playBoutique } from './heart-fx.js';
 import { renderStoryCore } from './storycore.js';
 import { updatePromptInjection, getCurrentInjection }            from './prompt.js';
-import { renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, getConnectionProfiles, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
+import { ensureLorebooksForUI, renderGroupNpcs, renderGenLorebookPicker, _syncSourceCards, _updateGenLbCounter, getConnectionProfiles, scanChatForNpcs, renderLorebookPicker, mkNpc, saveGroupNpcs, getCurrentCharacterCard, updateCharPreview, _getValidLbIds, localCardImage } from './ai.js';
 import { observeTree, tr } from './i18n.js';
 import { autoCardHTML, autoProfilePaneHTML, storageDangerHTML, diagHTML, autoviewSync, autoviewDash, bindAutoView, renderAutoLog } from './autoview.js';
 
@@ -892,7 +892,7 @@ export function syncUI() {
   if(groupNote)groupNote.style.display=native?'':'none';
   if(native&&syncGroupRoster(chatLoveData()))saveSettingsDebounced();
   if (c.groupMode||native) renderGroupNpcs();
-  _updateGenLbCounter(); _syncSourceCards();
+  _updateGenLbCounter(); _syncSourceCards(); void ensureLorebooksForUI();
   refreshWidget();
   autoviewSync();
 }
@@ -1034,7 +1034,7 @@ export function bindMainEvents() {
     const panel=document.getElementById('ls-gen-lb-panel'),lbLbl=document.getElementById('ls-src-lb-label');
     if(panel) panel.style.display='none'; if(lbLbl) lbLbl.classList.remove('ls-source-card-open');
   });
-  $(document).off('click','#ls-gen-lb-refresh').on('click','#ls-gen-lb-refresh', function(){renderGenLorebookPicker();toast('info','Список обновлён');});
+  $(document).off('click','#ls-gen-lb-refresh').on('click','#ls-gen-lb-refresh', async function(){await renderGenLorebookPicker();});
   // Окружение NPC
   $(document).off('change','#ls-group-enabled').on('change','#ls-group-enabled', function(){
     cfg().groupMode=this.checked; saveSettingsDebounced(); updatePromptInjection();
