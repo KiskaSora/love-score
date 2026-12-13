@@ -208,7 +208,7 @@ export function refreshLorebookViews() {
   if (document.getElementById('ls-panel-inner')) void ensureLorebooksForUI();
 }
 
-async function refreshSelectedLorebooks() {
+export async function refreshSelectedLorebooks() {
   if (!(cfg().genLorebookEntryIds || []).length) return;
   if (await refreshLorebooks() === null) throw new Error('Чат или лорбук изменился — повтори запрос.');
   if (loreCache.failed.length) throw new Error('Не удалось загрузить лорбуки: '+loreCache.failed.join(', '));

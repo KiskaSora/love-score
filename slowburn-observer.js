@@ -1,7 +1,7 @@
 import { livingCue, signalCue, SIGNAL_RULE, isPulse, signalView, SIGNAL_KEYS, scoreAxis, reconcileSignals, AGREEMENT_GUIDE } from './living-bonds.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 import { cfg, chatLoveData, getNativeGroup, toast, getChatId, syncGroupRoster, roundScore, addToLog, reanchorSnapshots } from './config.js';
-import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen } from './ai.js';
+import { callLLM, buildCharacterCardText, getCurrentCharacterCard, getLorebookTextForGen, refreshSelectedLorebooks } from './ai.js';
 import { AUTO_POLICY, autoPrompt, classifyReply, extractJson, isTruncatedReply, parseReview, redact, previousMemory, reviewedRecord, stripScoreTags, latestReview, branchKey, branchMatches, branchRecord, reviewSchedule, reviewInterval, characterReply, meterStep, scoreStep, stepScoreCap, tagRules, relationshipState, historySample, importState, autoScoreSource, emotionState, GROUP_DIARY_LIMIT, groupDiaryIdentity, groupDiaryKey, groupDiaryStates, parseGroupDiary, compactGroupDiary, groupAutoSchedule, groupAutoCandidates, mergeHeartMemories, heartMemoryDigest, heartMemories, heartMemoryEnabled, managedHeartState, heartMemoryScope, historyJson, normalizeHistoryDraft, historySuggestedScore } from './slowburn-core.js';
 import { relationshipCue, relationshipGuidance, inferRelationship, RELATION_INFERENCE_GUIDE, effectiveRelationship } from './relationship-model.js';
 let epoch=0;
@@ -57,6 +57,9 @@ Write the profile as separate lines, each starting with one of these exact Engli
 Bond style:, Earns closeness:, Shows care:, Pulls away:, Motives:, Boundaries:, Obstacles:, Earns trust:, Initiatives:, Premature closeness:. After each label write short phrases in the story language, grounded in supplied characterization. Bond style = how this particular person develops a meaningful bond (not a clinical attachment diagnosis); Earns closeness = specific actions or qualities they value; Shows care = their characteristic outward signs of attachment; Pulls away = behavior and triggers that make them retreat. Do not prescribe romance where inappropriate. Leave unsupported tendencies unspecified; avoid generic milestones, fixed timing, invented backstory or stereotypes. Keep the four new fields concise, at most 120 characters each.`;
 async function makeProfile(d,force){
  const ticket=epoch,profileId=cfg().genProfileId;
+ if(profiling.has(d))return false;
+ try { await refreshSelectedLorebooks(); } catch(err) { if(ticket===epoch&&chatLoveData()===d)toast('warning','Лорбуки не обновлены: '+err.message);return false; }
+ if(ticket!==epoch||chatLoveData()!==d||profileId!==cfg().genProfileId)return false;
  const source=buildCharacterCardText(getCurrentCharacterCard())+'\n'+getLorebookTextForGen(),fingerprint=key(source);
  if(profiling.has(d)||(!force&&(d._autoProfile?.key===fingerprint||d._autoProfileAttempt===fingerprint)))return false;
  profiling.add(d);d._autoProfileAttempt=fingerprint;
@@ -289,6 +292,8 @@ export function createHistoryDraft(state){
 }
 export async function previewHistoryImport({storyFields=null}={}){
  const ctx=SillyTavern.getContext(),chat=ctx.chat||[],d=chatLoveData(),ticket=epoch;
+ await refreshSelectedLorebooks();
+ if(ticket!==epoch||chatLoveData()!==d||SillyTavern.getContext().chat!==chat)throw Error('Чат изменился — повтори запрос.');
  const draft=createHistoryDraft(null),sample=historySample(chat);draft.profileId=cfg().genProfileId;
  const current=relationshipState(d,chat).record;
  const payload={card:buildCharacterCardText(getCurrentCharacterCard()).slice(0,7000),
